@@ -1,12 +1,13 @@
 # SF2e Mechanic Exocortex: project status
 
-Last updated: December 8, 2026. Version **0.1.0**, which has not been released or tried in Foundry yet.
+Last updated: December 8, 2026. Current release: **v0.1.0** (released December 8, 2026; not yet tried in Foundry).
 
 ## Where things are
 
-- **This folder** (Dropbox\Claude\SF2e Mechanic Exocortex) is the working copy. It isn't a Git repository yet.
-- **Planned GitHub repository:** WednesdayBryan/sf2e-mechanic-exocortex. Its manifest URL would be
-  `https://github.com/WednesdayBryan/sf2e-mechanic-exocortex/releases/latest/download/module.json`.
+- **This folder** (Dropbox\Claude\SF2e Mechanic Exocortex) is the working copy and a Git repository.
+- **GitHub:** https://github.com/WednesdayBryan/sf2e-mechanic-exocortex (public, account WednesdayBryan).
+- **Install / update in Foundry or The Forge** with the manifest URL:
+  `https://github.com/WednesdayBryan/sf2e-mechanic-exocortex/releases/latest/download/module.json`
 - **Target:** The Forge, Foundry v14 and the Starfinder 2e system 1.6 or newer, the same setup as SF2e Starship Sheets.
 
 ## Design decisions to keep (chosen by Bryan, December 8, 2026)
