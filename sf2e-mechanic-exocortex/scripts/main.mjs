@@ -18,6 +18,9 @@ import {
   chat, checkSquare, gmRequest, handlers, isActiveGM, listenForRequests, mechanicNumbers, mechanicToken, ownersOf, pickSquare, tokenDistance
 } from "./common.mjs";
 import { isMineMechanic, isMineToken, openMinePanel, openMinePanels, refreshMinePanels, registerMineHooks, registerMineSettings } from "./mines.mjs";
+import {
+  hasDroneFeature, isDroneMechanic, isDroneNPC, linkDrone, linkDroneDialog, openDronePanel, refreshDronePanels, registerDroneHooks, syncDrone
+} from "./drone.mjs";
 
 const fu = foundry.utils;
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -544,6 +547,7 @@ export function openPanel(actor) {
 const refreshAll = fu.debounce(() => {
   for (const panel of openPanels.values()) panel.render();
   refreshMinePanels();
+  refreshDronePanels();
 }, 100);
 const refresh = () => refreshAll();
 
@@ -559,13 +563,17 @@ Hooks.once("setup", patchCharacter);
 Hooks.once("init", () => {
   registerMineSettings();
   registerMineHooks();
-  game.modules.get(MODULE_ID).api = { openPanel, openMinePanel, linkTurret, unlinkTurret, syncTurret, deployOrRecall, fire, applyMod };
+  registerDroneHooks();
+  game.modules.get(MODULE_ID).api = { openPanel, openMinePanel, openDronePanel, linkDrone, syncDrone, linkTurret, unlinkTurret, syncTurret, deployOrRecall, fire, applyMod };
 });
 
 Hooks.once("ready", listenForRequests);
 
 // Sheet header buttons (ApplicationV1 and ApplicationV2 sheets).
 Hooks.on("getActorSheetHeaderButtons", (sheet, buttons) => {
+  if (isDroneNPC(sheet.actor) || isDroneMechanic(sheet.actor) || hasDroneFeature(sheet.actor)) {
+    buttons.unshift({ label: "Drone", class: `${MODULE_ID}-drone`, icon: "fa-solid fa-robot", onclick: () => openDronePanel(sheet.actor) });
+  }
   if (isMineMechanic(sheet.actor)) {
     buttons.unshift({ label: "Mines", class: `${MODULE_ID}-mines`, icon: "fa-solid fa-bomb", onclick: () => openMinePanel(sheet.actor) });
   }
@@ -576,6 +584,9 @@ Hooks.on("getActorSheetHeaderButtons", (sheet, buttons) => {
 Hooks.on("getHeaderControlsApplicationV2", (app, controls) => {
   const actor = app.document instanceof Actor ? app.document : app.actor;
   if (!(actor instanceof Actor)) return;
+  if (isDroneNPC(actor) || isDroneMechanic(actor) || hasDroneFeature(actor)) {
+    controls.unshift({ icon: "fa-solid fa-robot", label: "Drone", action: `${MODULE_ID}-drone`, onClick: () => openDronePanel(actor) });
+  }
   if (isMineMechanic(actor)) controls.unshift({ icon: "fa-solid fa-bomb", label: "Mines", action: `${MODULE_ID}-mines`, onClick: () => openMinePanel(actor) });
   if (sheetButtonWanted(actor)) controls.unshift({ icon: "fa-solid fa-gun", label: "Turret", action: `${MODULE_ID}-open`, onClick: () => openPanel(actor) });
 });
@@ -587,6 +598,12 @@ Hooks.on("getActorContextOptions", (_app, options) => {
     icon: `<i class="fa-solid fa-gun"></i>`,
     condition: (li) => game.user.isGM && game.actors.get(li.dataset?.entryId ?? li[0]?.dataset?.entryId)?.type === "npc",
     callback: (li) => linkDialog(game.actors.get(li.dataset?.entryId ?? li[0]?.dataset?.entryId))
+  });
+  options.push({
+    name: "Link as Mechanic Drone",
+    icon: `<i class="fa-solid fa-robot"></i>`,
+    condition: (li) => game.user.isGM && game.actors.get(li.dataset?.entryId ?? li[0]?.dataset?.entryId)?.type === "npc",
+    callback: (li) => linkDroneDialog(game.actors.get(li.dataset?.entryId ?? li[0]?.dataset?.entryId))
   });
 });
 

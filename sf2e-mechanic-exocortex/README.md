@@ -1,6 +1,6 @@
 # SF2e Mechanic Exocortex
 
-Automation for the Starfinder Second Edition mechanic's exocortex ([Tech Core pg. 37](https://2e.aonsrd.com/classes/7-mechanic/exocortex)) in Foundry VTT v14 with the `sf2e` system. It covers the **turret** and the **mines**.
+Automation for the Starfinder Second Edition mechanic's exocortex ([Tech Core pg. 37](https://2e.aonsrd.com/classes/7-mechanic/exocortex)) in Foundry VTT v14 with the `sf2e` system. It covers all three exocortexes: the **turret**, the **mines** and the **drone**.
 
 ## How it's built
 
@@ -96,3 +96,51 @@ Click **Detonate** on a mine in the panel, or use the burst button on the mine t
 
 - **Mods on one deployed mine** (within 60 feet): each mine's row has Big Boom, Bunker Buster, Incapacitant and Targeting Mine. Each is an effect on the mechanic, ending at the end of the mechanic's next turn or when that mine explodes.
 - **Smart Mine:** **Choose allies** lists everyone within 60 feet of the mechanic, allies first and already checked, up to the limit (1, 3 at 5th level, 6 at 10th). The picks are left out of every blast until the end of the mechanic's next turn.
+
+## Drone
+
+### Setting up (GM)
+
+1. Make an NPC for the drone (any name and art).
+2. In the **Actors** directory, right-click it and choose **Link as Mechanic Drone**.
+3. Pick the mechanic and the chassis: Agile, Imitator, Powerful, Surveillance or Tank.
+
+The NPC's tokens become linked, and the mechanic's owners become its owners.
+
+### What the module keeps current
+
+The drone follows the robot companion rules (Tech Core pg. 72-74) at the mechanic's level. Its advancement comes from the mechanic's feats:
+
+- **Commercial:** the Drone feature alone.
+- **Tactical:** with **Tactical Drone**.
+- **Advanced:** with **Advanced Drone**; choose burly or deft in the panel.
+- **Superior:** with **Superior Drone**.
+
+From the chassis and advancement, the module writes:
+
+- level, attributes, AC, and Hit Points (chassis HP + (6 + Con) per level)
+- Fortitude, Reflex, Will and Perception (trained, then expert, then master)
+- skills (Acrobatics, Athletics, the chassis skill, and Intimidation, Stealth and Survival from tactical on)
+- size (growing with advancement is optional; there's a checkbox), Speeds, and low-light vision or darkvision
+- the construct, robot and tech traits, the robot immunities, and weakness to electricity equal to half its level
+
+It also keeps one NPC attack for each chassis Strike, with the attack bonus, damage dice (1, 2 or 3) and the burly or deft damage. Your own traits, immunities, senses and attacks on the NPC are left alone. Customizations and specialization benefits are recorded in the panel, but their effects go on the drone's sheet by hand.
+
+### The drone panel
+
+Open it with the **Drone** button in the header of the mechanic's or drone's sheet, or the robot button on either token's HUD.
+
+- **Command (1 action):** the drone gets 2 actions.
+- **Command (2 actions):** it gets 3 actions.
+- **Control range:** the panel warns when the drone is beyond 150 feet, where it can't act.
+- **Repair:** restores the drone to full Hit Points. It takes 1 hour, or 10 minutes with Quick Repair.
+- **Emergency reboot:** at 0 Hit Points the drone gets an **Emergency Reboot** effect for 10 rounds (1 minute). While it's on, the drone's Hit Points can't drop. When it ends, the drone has 1 Hit Point. **Finish reboot** ends it early, outside combat.
+- **Rest for the Night:** repairs the drone to full.
+- **Modify** (adjacent, or 60 feet with Remote Mods and 150 feet at 15th level). Each mod is an effect on the drone that lasts until the end of the mechanic's next turn.
+  - Desperate Repair: temporary HP equal to level + INT.
+  - Killbot: +2 status damage per die, max +8.
+  - Bunker Buster.
+  - Incapacitant: nonlethal.
+  - Long-range Propulsors: ranged attacks only.
+  - Magnetic Levitators: fly 10 feet.
+  - Troubleshoot.

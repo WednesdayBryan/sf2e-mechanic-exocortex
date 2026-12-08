@@ -1,7 +1,7 @@
 /**
  * SF2e Mechanic Exocortex: HTML for the turret panel, built from a plain view object (no Foundry calls).
  */
-import { AON, ARRAYS, DEGREE_LABELS, GRADES, MINE_DAMAGE_TYPES, MINE_MODS, RANK_LABELS, UPGRADE_SLOTS, basicSaveMultiplier } from "./logic.mjs";
+import { AON, ARRAYS, CHASSIS, DEGREE_LABELS, DRONE_MODS, SIZE_LABELS, STAGE_LABELS, GRADES, MINE_DAMAGE_TYPES, MINE_MODS, RANK_LABELS, UPGRADE_SLOTS, basicSaveMultiplier } from "./logic.mjs";
 
 export function esc(value) {
   return String(value ?? "")
@@ -260,4 +260,137 @@ export function renderBlastCard(view) {
       ${pending ? `<button type="button" data-exo-action="mineApplyAll"><i class="fa-solid fa-heart-crack"></i> Apply all rolled</button>` : ""}
     </div>
   </div>`;
+}
+
+/* ============================== Drone ============================== */
+
+const SKILL_LABELS = { acrobatics: "Acrobatics", athletics: "Athletics", deception: "Deception", intimidation: "Intimidation", stealth: "Stealth", survival: "Survival" };
+const DAMAGE_TYPES = ["bludgeoning", "piercing", "slashing"];
+
+/**
+ * view: {
+ *   mechanicName, droneName, droneImg, isGM, canEdit,
+ *   stats (droneStats), hp, hpMax, temp, rebooting, glitching,
+ *   deployed, distance, outOfRange, config, stageFeats: { tactical, advanced, superiorCount },
+ *   customizations: { expected: {commercial, tactical, advanced, superior}, list: [] }, specializations: [],
+ *   mods: [{ key, label, summary, active, disabled }], modifyBlocker, modifyRange, activeMods: [{ id, name }],
+ *   classDC, quickRepair, tacticalFree
+ * }
+ */
+export function renderDronePanel(view) {
+  const s = view.stats;
+  const chassis = CHASSIS[view.config.chassis] ?? CHASSIS.agile;
+  const status = view.rebooting
+    ? `<span class="exo-tag exo-bad">Rebooting</span>`
+    : view.deployed
+      ? typeof view.distance === "number"
+        ? `${view.distance} ft. from ${esc(view.mechanicName)}${view.outOfRange ? ` <span class="exo-tag exo-bad">Out of control range</span>` : ""}`
+        : "On the map"
+      : "Not on this scene";
+  const header = `
+    <header class="exo-header">
+      <img src="${esc(view.droneImg)}" alt="" />
+      <div>
+        <h2>${esc(view.droneName)}</h2>
+        <p>${esc(view.mechanicName)}'s drone &middot; ${STAGE_LABELS[s.stage]} ${esc(chassis.label)} chassis${s.stage === "advanced" || s.stage === "superior" ? ` (${s.kind})` : ""} &middot; ${status}
+        ${view.glitching ? `<span class="exo-tag exo-bad">Glitching ${esc(view.glitching)}</span>` : ""}</p>
+      </div>
+    </header>`;
+
+  const skills = Object.entries(s.skills)
+    .map(([k, v]) => `${SKILL_LABELS[k]} ${signed(v)}`)
+    .join(", ");
+  const strikes = s.strikes
+    .map((st) => `<li><strong>${esc(st.name)}</strong> ${signed(st.bonus)} &middot; ${esc(st.damage)} ${esc(st.damageType)}${st.range ? ` &middot; range ${st.range.increment} ft.` : ""} <small>(${st.traits.map(esc).join(", ")})</small></li>`)
+    .join("");
+  const stats = `
+    <section class="exo-stats">
+      ${stat("Level", s.level)}
+      ${stat("AC", s.ac)}
+      ${stat("HP", `${view.hp} / ${view.hpMax}${view.temp ? ` <small>+${view.temp} temp</small>` : ""}`)}
+      ${stat("Perception", `${signed(s.perception)} <small>${RANK_LABELS[s.saveRank]}</small>`)}
+      ${stat("Fortitude", signed(s.saves.fortitude))}
+      ${stat("Reflex", signed(s.saves.reflex))}
+      ${stat("Will", signed(s.saves.will))}
+      ${stat("Companion DC", view.classDC)}
+    </section>
+    <section>
+      <p class="exo-hint">Str ${signed(s.abilities.str)} Dex ${signed(s.abilities.dex)} Con ${signed(s.abilities.con)} Int ${signed(s.abilities.int)} Wis ${signed(s.abilities.wis)} Cha ${signed(s.abilities.cha)}
+        &middot; ${SIZE_LABELS[s.size]} &middot; Speed ${s.speed} ft.${s.otherSpeeds.map((o) => `, ${o.type} ${o.value} ft.`).join("")} &middot; ${s.senses[0].type === "darkvision" ? "darkvision" : "low-light vision"}</p>
+      <p class="exo-hint">Skills: ${skills}</p>
+      <ul class="exo-active">${strikes}</ul>
+      ${s.maneuver ? `<p class="exo-hint">Advanced maneuver: <strong>${esc(s.maneuver)}</strong></p>` : ""}
+    </section>`;
+
+  const command = `
+    <section class="exo-fire">
+      <h3>Command and Repair</h3>
+      <div class="exo-row">
+        <button type="button" data-action="command" data-cost="1" ${view.rebooting || view.outOfRange ? "disabled" : ""}>Command (1 action): 2 actions</button>
+        <button type="button" data-action="command" data-cost="2" ${view.rebooting || view.outOfRange ? "disabled" : ""}>Command (2 actions): 3 actions</button>
+      </div>
+      ${view.tacticalFree ? `<p class="exo-hint">Tactical Drone: without a Command, the drone can still use 1 action on your turn to Stride or Strike.</p>` : ""}
+      ${view.outOfRange ? `<p class="exo-warn">The drone is beyond 150 feet and can't perform any actions.</p>` : ""}
+      <div class="exo-row">
+        <button type="button" data-action="repair" ${view.canEdit ? "" : "disabled"}><i class="fa-solid fa-screwdriver-wrench"></i> Repair to full (${view.quickRepair ? "10 minutes" : "1 hour"})</button>
+        ${view.rebooting && view.canEdit ? `<button type="button" data-action="finishReboot">Finish reboot (1 HP)</button>` : ""}
+      </div>
+    </section>`;
+
+  const modButtons = view.mods
+    .map(
+      (m) => `<button type="button" class="exo-mod ${m.active ? "active" : ""}" data-action="modifyDrone" data-mod="${m.key}" title="${esc(m.summary)}" ${view.modifyBlocker || m.disabled ? "disabled" : ""}>${esc(m.label)}</button>`
+    )
+    .join("");
+  const active = view.activeMods.length
+    ? `<ul class="exo-active">${view.activeMods.map((m) => `<li>${esc(m.name)} <a data-action="endMod" data-id="${esc(m.id)}" title="End this mod"><i class="fa-solid fa-xmark"></i></a></li>`).join("")}</ul>`
+    : "";
+  const modify = `
+    <section class="exo-modify">
+      <h3><a href="${AON.modify}" target="_blank" rel="noopener">Modify</a> <small>(1 action, range ${esc(view.modifyRange)} ft.)</small></h3>
+      <div class="exo-mods">${modButtons}</div>
+      ${view.modifyBlocker ? `<p class="exo-warn">${esc(view.modifyBlocker)}</p>` : ""}
+      ${active}
+    </section>`;
+
+  const dis = view.canEdit ? "" : "disabled";
+  const chassisOptions = Object.entries(CHASSIS).map(([k, c]) => `<option value="${k}" ${k === view.config.chassis ? "selected" : ""}>${esc(c.label)}</option>`).join("");
+  const sizeOptions = chassis.sizes.map((z) => `<option value="${z}" ${z === (view.config.size ?? chassis.sizes[0]) ? "selected" : ""}>${SIZE_LABELS[z]}</option>`).join("");
+  const kindOptions = ["burly", "deft"].map((k) => `<option value="${k}" ${k === s.kind ? "selected" : ""}>${k === "burly" ? "Burly" : "Deft"}</option>`).join("");
+  const typeOptions = DAMAGE_TYPES.map((t) => `<option value="${t}" ${t === (view.config.imitatorType ?? "bludgeoning") ? "selected" : ""}>${t}</option>`).join("");
+  const exp = view.customizations.expected;
+  const custList = view.customizations.list.length
+    ? view.customizations.list.map((c, i) => `<li>${esc(c)} ${view.canEdit ? `<a data-action="removeCustomization" data-index="${i}" title="Remove"><i class="fa-solid fa-xmark"></i></a>` : ""}</li>`).join("")
+    : `<li class="exo-empty">None recorded.</li>`;
+  const build = `
+    <section class="exo-weapon">
+      <h3>Build</h3>
+      <div class="exo-row">
+        <label>Chassis <select name="chassis" ${dis}>${chassisOptions}</select></label>
+        <label>Size <select name="size" ${dis}>${sizeOptions}</select></label>
+        ${s.stage === "advanced" || s.stage === "superior" ? `<label>Advanced <select name="advancedKind" ${dis}>${kindOptions}</select></label>` : ""}
+      </div>
+      <div class="exo-row">
+        <label><input type="checkbox" name="growSize" ${view.config.growSize ? "checked" : ""} ${dis} /> Grow a size with advancement</label>
+        ${view.config.chassis === "imitator" ? `<label>Attack <select name="imitatorType" ${dis}>${typeOptions}</select></label>
+          <label>Speed <input type="number" name="imitatorSpeed" value="${esc(view.config.imitatorSpeed ?? 25)}" step="5" min="5" style="width:4em" ${dis} /></label>` : ""}
+      </div>
+      <p class="exo-hint">Advancement comes from ${esc(view.mechanicName)}'s feats: ${view.stageFeats.tactical ? "Tactical Drone" : "no Tactical Drone"}${view.stageFeats.advanced ? ", Advanced Drone" : ""}${view.stageFeats.superiorCount ? `, Superior Drone &times;${view.stageFeats.superiorCount}` : ""}.</p>
+      <h4>Customizations <small>(expected: ${exp.commercial} commercial${exp.tactical ? `, ${exp.tactical} tactical` : ""}${exp.advanced ? `, ${exp.advanced} advanced` : ""}${exp.superior ? `, ${exp.superior} superior` : ""})</small>
+        <a href="https://2e.aonsrd.com/companions/types/robot/customizations" target="_blank" rel="noopener"><i class="fa-solid fa-book"></i></a></h4>
+      <ul class="exo-upgrades">${custList}</ul>
+      ${view.canEdit ? `<div class="exo-row"><input type="text" name="newCustomization" placeholder="Customization name" /><button type="button" data-action="addCustomization">Add</button></div>` : ""}
+      ${s.stage === "superior" ? `<h4>Specializations</h4><input type="text" name="specializations" value="${esc(view.specializations.join(", "))}" placeholder="Names, separated by commas" ${dis} />` : ""}
+      <p class="exo-hint">Customizations and specialization benefits are recorded here; apply their effects on the drone's sheet.</p>
+    </section>`;
+
+  const gm = view.isGM
+    ? `<footer class="exo-footer">
+        <button type="button" data-action="sync"><i class="fa-solid fa-rotate"></i> Recalculate</button>
+        <button type="button" data-action="openDrone"><i class="fa-solid fa-robot"></i> Drone sheet</button>
+        <button type="button" data-action="unlink"><i class="fa-solid fa-link-slash"></i> Unlink</button>
+      </footer>`
+    : "";
+
+  return `<div class="exo-panel">${header}${stats}${command}${modify}${build}${gm}</div>`;
 }

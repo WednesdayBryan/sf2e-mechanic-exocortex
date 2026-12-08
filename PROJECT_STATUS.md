@@ -1,6 +1,6 @@
 # SF2e Mechanic Exocortex: project status
 
-Last updated: December 8, 2026. Current release: **v0.2.0** (released December 8, 2026: turret damage fix plus mines).
+Last updated: December 8, 2026. Current release: **v0.3.0** (released December 8, 2026: drone). v0.2.0 added the mines and the turret damage fix. Bryan's first test on The Forge (December 8, 2026): the turret and the mines work. More playtesting is planned to find any other bugs.
 
 ## Where things are
 
@@ -36,7 +36,7 @@ The system's roll context picks the attacker's token from `actor.getActiveTokens
 - A player can deploy and recall the turret while the GM is logged in.
 - Upgrades can be dropped onto the panel.
 
-## Mines (v0.2.0, released December 8, 2026; not yet tried in Foundry)
+## Mines (v0.2.0, released December 8, 2026; working in Bryan's first test)
 
 - **Counts:** in `flags.sf2e-mechanic-exocortex.mines` on the mechanic: `carried`, `exploded`, `damageType`, `next` and `actorId`.
 - **Deployed mines:** unlinked tokens of a GM-created NPC actor, each with the token flag `mine.mechanicId`.
@@ -47,3 +47,14 @@ The system's roll context picks the attacker's token from `actor.getActiveTokens
 ## Playtest fixes
 
 - **v0.2.0:** the damage button on a turret attack card did nothing. The card's speaker was the turret token, so the system looked for the Strike on the turret NPC. A `preCreateChatMessage` hook now makes the mechanic the speaker of any card whose `flags.<system>.origin.uuid` is the turret weapon.
+
+## Drone (v0.3.0, released December 8, 2026; not yet tried in Foundry)
+
+- **Linking:** the GM's own NPC, linked with **Link as Mechanic Drone**. Flags: `droneOf` on the NPC, `droneId` on the mechanic. The build lives in the NPC's flag `drone` (chassis, size, advancedKind, growSize, customizations, specializations, imitatorType, imitatorSpeed).
+- **Stats:** `droneStats` in logic.mjs follows the robot companion rules from AoN (rules 1313 and 1316, companion advancements), with stages from the Tactical, Advanced and Superior Drone feats. The module's own NPC attacks carry the flag `droneStrike`.
+- **Bunker Buster on the drone:** it applies against objects, vehicles and hazards. The drone's damage rolls aren't wrapped like the turret's, so creatures with Hardness that aren't objects don't trigger it.
+- **Not automated:**
+  - customizations and specialization benefits (recorded in the panel only)
+  - the robot companion dying rules (the drone uses the mechanic's emergency reboot instead)
+  - blocking the drone's actions beyond 150 feet (the panel only warns)
+  - the advanced maneuver (named in the panel)

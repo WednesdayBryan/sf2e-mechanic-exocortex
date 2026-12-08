@@ -366,3 +366,311 @@ export function mineModEffectSource(mod, { mineId = null, mineName = "", exclude
     flags: { [MODULE_ID]: { mineMod: mod.key, mineId, excluded } }
   };
 }
+
+/* ============================== Drone (Tech Core pg. 37, robot companions pg. 72-74) ============================== */
+
+export const DRONE_CONTROL_RANGE = 150;
+export const DRONE_REBOOT_ROUNDS = 10; // 1 minute
+export const SIZES = ["tiny", "sm", "med", "lg", "huge", "grg"];
+export const SIZE_LABELS = { tiny: "Tiny", sm: "Small", med: "Medium", lg: "Large", huge: "Huge", grg: "Gargantuan" };
+export const STAGES = ["commercial", "tactical", "advanced", "superior"];
+export const STAGE_LABELS = { commercial: "Commercial", tactical: "Tactical", advanced: "Advanced", superior: "Superior" };
+export const SKILL_ATTRIBUTES = { acrobatics: "dex", athletics: "str", deception: "cha", intimidation: "cha", stealth: "dex", survival: "wis" };
+
+/** The five robot companion chassis. */
+export const CHASSIS = {
+  agile: {
+    label: "Agile", sizes: ["sm", "med"], hp: 6, skill: "stealth", sense: "low-light-vision",
+    abilities: { str: 1, dex: 3, con: 2, int: -4, wis: 2, cha: -1 },
+    speed: 40, otherSpeeds: [{ type: "climb", value: 20 }],
+    strikes: [{ key: "blade", label: "Blade", die: "d6", damageType: "slashing", traits: ["agile", "finesse", "versatile-p"] }],
+    maneuver: "Surgical Strike"
+  },
+  imitator: {
+    label: "Imitator", sizes: ["tiny", "sm", "med", "lg"], hp: 4, skill: "deception", sense: "low-light-vision",
+    abilities: { str: 2, dex: 2, con: 2, int: -4, wis: 2, cha: 1 },
+    speed: 25, otherSpeeds: [],
+    strikes: [{ key: "imitated", label: "Imitated Attack", die: "d4", damageType: "bludgeoning", traits: ["agile", "finesse"], customType: true }],
+    maneuver: "Disturbing Display"
+  },
+  powerful: {
+    label: "Powerful", sizes: ["med", "lg"], hp: 8, skill: "intimidation", sense: "low-light-vision",
+    abilities: { str: 3, dex: 1, con: 2, int: -4, wis: 2, cha: -1 },
+    speed: 30, otherSpeeds: [],
+    strikes: [
+      { key: "hydraulic-fist", label: "Hydraulic Fist", die: "d8", damageType: "bludgeoning", traits: [] },
+      { key: "serrated-blade", label: "Serrated Blade", die: "d8", damageType: "slashing", traits: [] }
+    ],
+    maneuver: "Hydraulic Flipper"
+  },
+  surveillance: {
+    label: "Surveillance", sizes: ["sm"], hp: 4, skill: "stealth", sense: "darkvision",
+    abilities: { str: 0, dex: 3, con: 1, int: -4, wis: 3, cha: 0 },
+    speed: 25, otherSpeeds: [{ type: "fly", value: 20 }],
+    strikes: [{ key: "spark", label: "Spark", die: "d4", damageType: "electricity", traits: [], range: 30 }],
+    maneuver: "Blinding Spotlight"
+  },
+  tank: {
+    label: "Tank", sizes: ["med", "lg"], hp: 10, skill: "intimidation", sense: "low-light-vision",
+    abilities: { str: 2, dex: 1, con: 3, int: -4, wis: 2, cha: -1 },
+    speed: 20, otherSpeeds: [],
+    strikes: [{ key: "battering-ram", label: "Battering Ram", die: "d6", damageType: "bludgeoning", traits: ["shove"] }],
+    maneuver: "Ram Slam"
+  }
+};
+
+export const ROBOT_IMMUNITIES = [
+  "bleed", "death-effects", "disease", "doomed", "drained", "fatigued", "healing", "mental", "nonlethal-attacks",
+  "paralyzed", "poison", "sickened", "spirit", "unconscious", "vitality", "void"
+];
+
+/** The drone's advancement from the mechanic's feats. `superiorCount` is how many times Superior Drone was taken. */
+export function droneStage({ tactical = false, advanced = false, superiorCount = 0 }) {
+  if (superiorCount > 0) return "superior";
+  if (advanced) return "advanced";
+  if (tactical) return "tactical";
+  return "commercial";
+}
+
+/** Customizations the drone should have: 1 + 2 commercial from the Drone feature, then 2 for each advancement feat. */
+export function expectedCustomizations({ stage, extra = {} }) {
+  const at = STAGES.indexOf(stage);
+  return {
+    commercial: 3 + (extra.commercial ?? 0),
+    tactical: (at >= 1 ? 2 : 0) + (extra.tactical ?? 0),
+    advanced: (at >= 2 ? 2 : 0) + (extra.advanced ?? 0),
+    superior: (at >= 3 ? 2 : 0) + (extra.superior ?? 0)
+  };
+}
+
+function grow(size, steps) {
+  let i = SIZES.indexOf(size);
+  for (let s = 0; s < steps; s++) if (i <= SIZES.indexOf("med")) i += 1;
+  return SIZES[Math.max(0, i)];
+}
+
+const profBonus = (level, rank) => (rank > 0 ? level + 2 * rank : 0);
+
+function signedFormula(dice, die, bonus) {
+  return bonus > 0 ? `${dice}${die}+${bonus}` : bonus < 0 ? `${dice}${die}${bonus}` : `${dice}${die}`;
+}
+
+/**
+ * Everything the module writes on the drone NPC.
+ * config: { chassis, size, advancedKind: "burly"|"deft", growSize, imitatorType, imitatorSpeed }
+ * mods: { incapacitant, longRange } (active drone mods that change its Strikes)
+ */
+export function droneStats({ level, stage, config = {}, mods = {} }) {
+  const chassis = CHASSIS[config.chassis] ?? CHASSIS.agile;
+  const at = STAGES.indexOf(stage);
+  const kind = config.advancedKind === "deft" ? "deft" : "burly";
+
+  const a = { ...chassis.abilities };
+  if (at >= 1) for (const k of ["str", "dex", "con", "wis"]) a[k] += 1;
+  if (at >= 2) {
+    if (kind === "burly") { a.str += 2; a.dex += 1; a.con += 1; a.wis += 1; }
+    else { a.dex += 2; a.str += 1; a.con += 1; a.wis += 1; }
+  }
+  if (at >= 3) { a.dex += 1; a.int += 2; }
+
+  const saveRank = at >= 3 ? 3 : at >= 1 ? 2 : 1;
+  const attackRank = at >= 3 ? 2 : 1;
+  const dice = at >= 3 ? 3 : at >= 1 ? 2 : 1;
+  const extraDamage = at >= 3 ? (kind === "burly" ? 6 : 4) : at >= 2 ? (kind === "burly" ? 3 : 2) : 0;
+
+  // Skills: trained in Acrobatics, Athletics and the chassis skill; tactical adds Intimidation, Stealth, Survival.
+  const ranks = { acrobatics: 1, athletics: 1, [chassis.skill]: 1 };
+  if (at >= 1) {
+    for (const s of ["intimidation", "stealth", "survival"]) ranks[s] = s === chassis.skill ? 2 : Math.max(ranks[s] ?? 0, 1);
+  }
+  if (at >= 2) ranks[kind === "burly" ? "athletics" : "acrobatics"] = 2;
+  const skills = {};
+  for (const [s, r] of Object.entries(ranks)) skills[s] = profBonus(level, r) + a[SKILL_ATTRIBUTES[s]];
+
+  const baseSize = chassis.sizes.includes(config.size) ? config.size : chassis.sizes[0];
+  const growth = config.growSize ? (at >= 1 ? 1 : 0) + (at >= 2 && kind === "burly" ? 1 : 0) : 0;
+
+  const strikes = chassis.strikes.map((s) => {
+    const ranged = typeof s.range === "number";
+    const finesse = s.traits.includes("finesse");
+    const attr = ranged ? a.dex : finesse ? Math.max(a.str, a.dex) : a.str;
+    const damageBonus = (ranged ? 0 : a.str) + extraDamage;
+    const traits = [...s.traits, "unarmed"];
+    if (at >= 2) traits.push("magical");
+    if (mods.incapacitant) traits.push("nonlethal");
+    const increment = ranged ? s.range + (mods.longRange ? 30 : 0) : null;
+    return {
+      key: s.key,
+      name: s.label,
+      bonus: profBonus(level, attackRank) + attr,
+      damage: signedFormula(dice, s.die, damageBonus),
+      damageType: s.customType && config.imitatorType ? config.imitatorType : s.damageType,
+      traits,
+      range: ranged ? { increment, max: Math.min(500, increment * 6) } : null
+    };
+  });
+
+  const speed = config.chassis === "imitator" && Number(config.imitatorSpeed) > 0 ? Number(config.imitatorSpeed) : chassis.speed;
+
+  return {
+    level,
+    stage,
+    kind,
+    abilities: a,
+    hpMax: Math.max(1, chassis.hp + (6 + a.con) * level),
+    ac: 10 + a.dex + profBonus(level, 1),
+    saves: { fortitude: profBonus(level, saveRank) + a.con, reflex: profBonus(level, saveRank) + a.dex, will: profBonus(level, saveRank) + a.wis },
+    saveRank,
+    perception: profBonus(level, saveRank) + a.wis,
+    skills,
+    skillRanks: ranks,
+    size: grow(baseSize, growth),
+    speed,
+    otherSpeeds: chassis.otherSpeeds.map((x) => ({ ...x })),
+    senses: [{ type: chassis.sense }],
+    traits: ["construct", "robot", "tech"],
+    immunities: ROBOT_IMMUNITIES.map((type) => ({ type })),
+    weaknesses: [{ type: "electricity", value: Math.ceil(level / 2) }],
+    strikes,
+    dice,
+    maneuver: at >= 2 ? chassis.maneuver : null
+  };
+}
+
+const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+
+/** The actor update that brings a drone NPC in line with the stats ({} if nothing changes). */
+export function droneActorUpdate(source, stats, { fullHeal = false } = {}) {
+  const sys = source?.system ?? {};
+  const changes = {};
+  const set = (path, current, value) => {
+    if (!same(current, value)) changes[path] = value;
+  };
+  set("system.details.level.value", sys.details?.level?.value, stats.level);
+  for (const [k, v] of Object.entries(stats.abilities)) set(`system.abilities.${k}.mod`, sys.abilities?.[k]?.mod, v);
+  set("system.attributes.ac.value", sys.attributes?.ac?.value, stats.ac);
+  set("system.attributes.hp.max", sys.attributes?.hp?.max, stats.hpMax);
+  const hp = sys.attributes?.hp?.value ?? 0;
+  set("system.attributes.hp.value", hp, fullHeal ? stats.hpMax : Math.min(hp, stats.hpMax));
+  for (const [k, v] of Object.entries(stats.saves)) set(`system.saves.${k}.value`, sys.saves?.[k]?.value, v);
+  set("system.perception.mod", sys.perception?.mod, stats.perception);
+  for (const [k, v] of Object.entries(stats.skills)) set(`system.skills.${k}.base`, sys.skills?.[k]?.base, v);
+  set("system.traits.size.value", sys.traits?.size?.value, stats.size);
+  set("system.attributes.speed.value", sys.attributes?.speed?.value, stats.speed);
+  set("system.attributes.speed.otherSpeeds", (sys.attributes?.speed?.otherSpeeds ?? []).map((s) => ({ type: s.type, value: s.value })), stats.otherSpeeds);
+
+  // Senses: replace low-light vision / darkvision with the chassis sense, keep any others.
+  const senses = (sys.perception?.senses ?? []).filter((s) => !["low-light-vision", "darkvision"].includes(s?.type));
+  const wantSenses = [...senses, ...stats.senses];
+  set("system.perception.senses", sys.perception?.senses ?? [], wantSenses);
+
+  // Traits, immunities and weaknesses are added to (never removed), so the GM's own additions stay.
+  const traits = sys.traits?.value ?? [];
+  const wantTraits = [...new Set([...traits.filter((t) => t !== "animal"), ...stats.traits])];
+  set("system.traits.value", traits, wantTraits);
+  const imm = sys.attributes?.immunities ?? [];
+  const missingImm = stats.immunities.filter((i) => !imm.some((x) => x.type === i.type));
+  if (missingImm.length) changes["system.attributes.immunities"] = [...imm, ...missingImm];
+  const weak = sys.attributes?.weaknesses ?? [];
+  const otherWeak = weak.filter((w) => w.type !== "electricity");
+  const elec = weak.find((w) => w.type === "electricity");
+  if (!elec || elec.value !== stats.weaknesses[0].value) changes["system.attributes.weaknesses"] = [...otherWeak, ...stats.weaknesses];
+  return changes;
+}
+
+/** The NPC attack item for one drone Strike. */
+export function droneStrikeSource(strike) {
+  return {
+    name: strike.name,
+    type: "melee",
+    img: "systems/sf2e/icons/equipment/weapons/teal-sci-fi-gun.webp",
+    system: {
+      bonus: { value: strike.bonus },
+      damageRolls: { main: { damage: strike.damage, damageType: strike.damageType, category: null } },
+      traits: { value: strike.traits, otherTags: [] },
+      range: strike.range,
+      attackEffects: { value: [] },
+      action: "strike"
+    },
+    flags: { [MODULE_ID]: { droneStrike: strike.key } }
+  };
+}
+
+/** Whether a drone Strike item's source already matches. */
+export function droneStrikeMatches(source, strike) {
+  const s = source?.system ?? {};
+  const roll = Object.values(s.damageRolls ?? {})[0] ?? {};
+  return (
+    source?.name === strike.name &&
+    s.bonus?.value === strike.bonus &&
+    roll.damage === strike.damage &&
+    roll.damageType === strike.damageType &&
+    same([...(s.traits?.value ?? [])].sort(), [...strike.traits].sort()) &&
+    same(s.range ?? null, strike.range)
+  );
+}
+
+/** Mods for the drone (it counts as armor; its unarmed attacks count as weapons). */
+export const DRONE_MODS = [
+  { key: "desperate-repair", label: "Desperate Repair", source: "drone", summary: "Temporary Hit Points equal to your level + Intelligence modifier until the end of your next turn." },
+  { key: "killbot", label: "Killbot", source: "drone", summary: "+2 status bonus to damage per weapon damage die (max +8)." },
+  { key: "bunker-buster", label: "Bunker Buster", source: "weapon", summary: "+5 damage to objects, structures, vehicles and creatures with Hardness." },
+  { key: "incapacitant", label: "Incapacitant", source: "weapon", summary: "The drone's attacks gain the nonlethal trait." },
+  { key: "long-range-propulsors", label: "Long-range Propulsors", source: "weapon", summary: "+30 feet to the range increment of the drone's ranged attacks.", rangedOnly: true },
+  { key: "magnetic-levitators", label: "Magnetic Levitators", source: "armor", summary: "The drone hovers and gains a fly Speed of 10 feet." },
+  { key: "troubleshoot", label: "Troubleshoot", source: "item", summary: "Reduce the drone's glitching value by 1.", instant: true }
+];
+
+export function droneModByKey(key) {
+  return DRONE_MODS.find((m) => m.key === key) ?? null;
+}
+
+/** Killbot's status bonus: +2 per damage die, at most +8. */
+export function killbotBonus(dice) {
+  return Math.min(8, 2 * dice);
+}
+
+/** Effect placed on the drone for a mod; it ends at the end of the mechanic's next turn. */
+export function droneModEffectSource(mod, { level = 1, intMod = 0, dice = 1, img } = {}) {
+  const rules = {
+    "desperate-repair": [{ key: "TempHP", value: Math.max(0, level + intMod) }],
+    killbot: [{ key: "FlatModifier", selector: "strike-damage", type: "status", value: killbotBonus(dice), label: "Killbot" }],
+    "bunker-buster": [
+      {
+        key: "FlatModifier", selector: "strike-damage", value: 5, label: "Bunker Buster",
+        predicate: [{ or: [HARDNESS_OPTION, "target:trait:object", "target:type:vehicle", "target:type:hazard"] }]
+      }
+    ],
+    "magnetic-levitators": [{ key: "BaseSpeed", selector: "fly", value: 10 }]
+  }[mod.key] ?? [];
+  return {
+    type: "effect",
+    name: `Modify: ${mod.label}`,
+    img: img ?? "systems/sf2e/icons/equipment/other/control-panel-handheld.webp",
+    system: {
+      slug: `exocortex-drone-${mod.key}`,
+      description: { value: `<p>${mod.summary} Applied with <a href="${AON.modify}">Modify</a>; it lasts until the end of the mechanic's next turn.</p>` },
+      duration: { value: 1, unit: "rounds", expiry: "turn-end", sustained: false },
+      tokenIcon: { show: true },
+      rules
+    },
+    flags: { [MODULE_ID]: { droneMod: mod.key } }
+  };
+}
+
+/** The emergency reboot effect placed on the drone at 0 Hit Points. */
+export function rebootEffectSource(img) {
+  return {
+    type: "effect",
+    name: "Emergency Reboot",
+    img: img ?? "systems/sf2e/icons/equipment/other/control-panel-handheld.webp",
+    system: {
+      slug: "exocortex-drone-reboot",
+      description: { value: "<p>The drone has shut down. It's immune to damage, can't be harmed and can't take actions. At the end of 1 minute it's restored to 1 Hit Point.</p>" },
+      duration: { value: DRONE_REBOOT_ROUNDS, unit: "rounds", expiry: "turn-start", sustained: false },
+      tokenIcon: { show: true },
+      rules: []
+    },
+    flags: { [MODULE_ID]: { droneReboot: true } }
+  };
+}

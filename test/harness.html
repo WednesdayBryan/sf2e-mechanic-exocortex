@@ -240,6 +240,69 @@ check("Mines panel: Big Boom marked active", minesHTML.includes('exo-mod active"
 check("Mines panel: Smart Mine names", minesHTML.includes("<strong>Kaa</strong>"), true);
 check("Mines panel: Craft disabled at the maximum", minesHTML.includes('data-action="craftMines" disabled'), true);
 
+/* ---------------- drone ---------------- */
+check("Stage from feats", [L.droneStage({}), L.droneStage({ tactical: true }), L.droneStage({ tactical: true, advanced: true }), L.droneStage({ superiorCount: 1 })], ["commercial", "tactical", "advanced", "superior"]);
+const d1 = L.droneStats({ level: 1, stage: "commercial", config: { chassis: "agile" } });
+check("Commercial agile, level 1: attributes from the chassis", d1.abilities, { str: 1, dex: 3, con: 2, int: -4, wis: 2, cha: -1 });
+check("Commercial agile, level 1: HP 6 + (6 + 2) = 14", d1.hpMax, 14);
+check("Commercial agile, level 1: AC 10 + 3 + 3 = 16", d1.ac, 16);
+check("Commercial agile, level 1: trained saves and Perception", [d1.saves, d1.perception], [{ fortitude: 5, reflex: 6, will: 5 }, 5]);
+check("Commercial agile, level 1: skills", d1.skills, { acrobatics: 6, athletics: 4, stealth: 6 });
+check("Blade: finesse uses Dex to hit, Str to damage, 1 die", [d1.strikes[0].bonus, d1.strikes[0].damage, d1.strikes[0].traits], [6, "1d6+1", ["agile", "finesse", "versatile-p", "unarmed"]]);
+check("Robot traits, immunities and electricity weakness", [d1.traits, d1.immunities.length, d1.weaknesses], [["construct", "robot", "tech"], 16, [{ type: "electricity", value: 1 }]]);
+const d4 = L.droneStats({ level: 4, stage: "tactical", config: { chassis: "powerful" } });
+check("Tactical powerful, level 4: +1 Str/Dex/Con/Wis", d4.abilities, { str: 4, dex: 2, con: 3, int: -4, wis: 3, cha: -1 });
+check("Tactical powerful, level 4: HP 8 + 9 x 4 = 44, AC 18", [d4.hpMax, d4.ac], [44, 18]);
+check("Tactical: expert saves and Perception", [d4.saves, d4.perception, d4.saveRank], [{ fortitude: 11, reflex: 10, will: 11 }, 11, 2]);
+check("Tactical: Intimidation expert (chassis skill), Stealth and Survival trained", d4.skills, { acrobatics: 8, athletics: 10, intimidation: 7, stealth: 8, survival: 9 });
+check("Tactical: two damage dice", d4.strikes.map((x) => [x.name, x.bonus, x.damage]), [["Hydraulic Fist", 10, "2d8+4"], ["Serrated Blade", 10, "2d8+4"]]);
+check("Size doesn't grow unless chosen", [d4.size, L.droneStats({ level: 4, stage: "tactical", config: { chassis: "powerful", growSize: true } }).size], ["med", "lg"]);
+const d8 = L.droneStats({ level: 8, stage: "advanced", config: { chassis: "tank", advancedKind: "burly" } });
+check("Burly tank, level 8: Str +2 more, +3 damage, magical, maneuver", [d8.abilities.str, d8.strikes[0].damage, d8.strikes[0].traits.includes("magical"), d8.maneuver], [5, "2d6+8", true, "Ram Slam"]);
+check("Burly: Athletics expert", d8.skills.athletics, 8 + 4 + 5);
+const d8d = L.droneStats({ level: 8, stage: "advanced", config: { chassis: "agile", advancedKind: "deft" } });
+check("Deft agile, level 8: Dex 3+1+2 = 6, Acrobatics expert, +2 damage", [d8d.abilities.dex, d8d.skills.acrobatics, d8d.strikes[0].damage], [6, 8 + 4 + 6, "2d6+5"]);
+const d14 = L.droneStats({ level: 14, stage: "superior", config: { chassis: "surveillance", advancedKind: "deft" } });
+check("Superior surveillance, level 14: master saves, expert attacks, 3 dice, +4", [d14.saveRank, d14.strikes[0].bonus, d14.strikes[0].damage], [3, 14 + 4 + 7, "3d4+4"]);
+check("Spark: ranged, 30 ft. increment, no Str to damage", d14.strikes[0].range, { increment: 30, max: 180 });
+check("Long-range Propulsors: +30 ft. on the spark", L.droneStats({ level: 1, stage: "commercial", config: { chassis: "surveillance" }, mods: { longRange: true } }).strikes[0].range.increment, 60);
+check("Incapacitant: nonlethal trait on the drone's Strikes", d1.strikes[0].traits.includes("nonlethal") || L.droneStats({ level: 1, stage: "commercial", config: { chassis: "agile" }, mods: { incapacitant: true } }).strikes[0].traits.includes("nonlethal"), true);
+check("Imitator: chosen damage type and Speed", (() => { const x = L.droneStats({ level: 1, stage: "commercial", config: { chassis: "imitator", imitatorType: "piercing", imitatorSpeed: 35 } }); return [x.strikes[0].damageType, x.speed]; })(), ["piercing", 35]);
+check("Customizations expected", [L.expectedCustomizations({ stage: "commercial" }), L.expectedCustomizations({ stage: "superior", extra: { tactical: 1 } })],
+  [{ commercial: 3, tactical: 0, advanced: 0, superior: 0 }, { commercial: 3, tactical: 3, advanced: 2, superior: 2 }]);
+
+const droneSrc = { system: { details: { level: { value: 1 } }, abilities: {}, attributes: { ac: { value: 15 }, hp: { value: 20, max: 20 }, speed: { value: 25, otherSpeeds: [] }, immunities: [{ type: "fire" }], weaknesses: [] }, saves: {}, perception: { mod: 0, senses: [{ type: "tremorsense", value: 30 }] }, skills: {}, traits: { value: ["animal", "minion"], size: { value: "sm" } } } };
+const du = L.droneActorUpdate(droneSrc, d1);
+check("Drone update: level, AC, HP, Str", [du["system.details.level.value"], du["system.attributes.ac.value"], du["system.attributes.hp.max"], du["system.abilities.str.mod"]], [undefined, 16, 14, 1]);
+check("Drone update: HP lowered to the new max", du["system.attributes.hp.value"], 14);
+check("Drone update: keeps other senses, adds the chassis sense", du["system.perception.senses"], [{ type: "tremorsense", value: 30 }, { type: "low-light-vision" }]);
+check("Drone update: drops animal, keeps GM traits, adds robot traits", du["system.traits.value"], ["minion", "construct", "robot", "tech"]);
+check("Drone update: keeps the GM's immunities and adds the robot ones", du["system.attributes.immunities"].length, 17);
+check("Drone update: climb Speed for the agile chassis", du["system.attributes.speed.otherSpeeds"], [{ type: "climb", value: 20 }]);
+const strikeSrc = L.droneStrikeSource(d1.strikes[0]);
+check("Strike item: NPC attack with bonus, damage and traits", [strikeSrc.type, strikeSrc.system.bonus.value, strikeSrc.system.damageRolls.main.damage, strikeSrc.flags["sf2e-mechanic-exocortex"].droneStrike], ["melee", 6, "1d6+1", "blade"]);
+check("Strike item matches itself, not a changed strike", [L.droneStrikeMatches(strikeSrc, d1.strikes[0]), L.droneStrikeMatches(strikeSrc, d4.strikes[0])], [true, false]);
+check("Killbot: +2 per die, max +8", [1, 2, 3, 4, 5].map(L.killbotBonus), [2, 4, 6, 8, 8]);
+const kb = L.droneModEffectSource(L.droneModByKey("killbot"), { dice: 3 });
+check("Killbot effect: +6 status to strike damage", kb.system.rules[0], { key: "FlatModifier", selector: "strike-damage", type: "status", value: 6, label: "Killbot" });
+check("Desperate Repair: temp HP = level + INT", L.droneModEffectSource(L.droneModByKey("desperate-repair"), { level: 5, intMod: 4 }).system.rules, [{ key: "TempHP", value: 9 }]);
+check("Magnetic Levitators: fly 10", L.droneModEffectSource(L.droneModByKey("magnetic-levitators")).system.rules[0], { key: "BaseSpeed", selector: "fly", value: 10 });
+check("Reboot lasts 10 rounds (1 minute)", L.rebootEffectSource().system.duration.value, 10);
+
+const droneView = {
+  mechanicName: "Vessa", droneName: "Bolt", droneImg: "", isGM: true, canEdit: true, stats: d4, hp: 30, hpMax: 44, temp: 9,
+  rebooting: false, glitching: 0, deployed: true, distance: 20, outOfRange: false, config: { chassis: "powerful", size: "med", customizations: ["Integrated Weapon Mount"] },
+  stageFeats: { tactical: true, advanced: false, superiorCount: 0 }, customizations: { expected: L.expectedCustomizations({ stage: "tactical" }), list: ["Integrated Weapon Mount"] },
+  specializations: [], mods: L.DRONE_MODS.map((m) => ({ ...m, active: m.key === "killbot", disabled: !!m.rangedOnly })), modifyBlocker: null, modifyRange: 5,
+  activeMods: [{ id: "e1", name: "Modify: Killbot" }], classDC: 21, quickRepair: true, tacticalFree: true
+};
+const droneHTML = R.renderDronePanel(droneView);
+check("Drone panel: Command buttons and Repair (Quick Repair: 10 minutes)", [droneHTML.includes("Command (2 actions): 3 actions"), droneHTML.includes("10 minutes")], [true, true]);
+check("Drone panel: seven mods, Long-range disabled without a ranged attack", [(droneHTML.match(/data-action="modifyDrone"/g) ?? []).length, /data-mod="long-range-propulsors"[^>]*disabled/.test(droneHTML)], [7, true]);
+check("Drone panel: Strikes listed", droneHTML.includes("Hydraulic Fist</strong> +10"), true);
+const rebootHTML = R.renderDronePanel({ ...droneView, rebooting: true, outOfRange: false });
+check("Rebooting drone: Command disabled, Finish reboot offered", [rebootHTML.includes('data-cost="1" disabled'), rebootHTML.includes("Finish reboot")], [true, true]);
+
 /* ---------------- render previews ---------------- */
 const baseView = {
   mechanicName: "Vessa", turretName: "Vessa's Turret", turretImg: "", isGM: true, canEdit: true,
@@ -260,7 +323,7 @@ check("Stored panel disables Strikes and offers Deploy", [html2.includes("disabl
 check("Player view has no GM footer", html2.includes("exo-footer"), false);
 check("Names are escaped", R.renderPanel({ ...baseView, turretName: "<b>x</b>" }).includes("&lt;b&gt;x&lt;/b&gt;"), true);
 const previews = document.getElementById("previews");
-for (const html of [html1, html2, minesHTML, card]) {
+for (const html of [html1, html2, minesHTML, card, droneHTML]) {
   const div = document.createElement("div");
   div.className = "preview";
   div.innerHTML = html;
