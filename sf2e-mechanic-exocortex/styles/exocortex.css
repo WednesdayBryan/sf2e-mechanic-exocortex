@@ -26,3 +26,19 @@
 .exo-upgrades li a, .exo-active li a { margin-left: auto; }
 .exo-empty { opacity: 0.7; font-style: italic; }
 .exo-footer { display: flex; gap: 0.4rem; }
+.exo-mines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.exo-mine { border: 1px solid var(--color-border-light-2, #999); border-radius: 4px; padding: 0.3rem; }
+.exo-mine .exo-row > a { flex: 1 1 auto; }
+.exo-mine .exo-detonate { flex: 0 0 auto; }
+.exo-mods-4 { grid-template-columns: repeat(4, 1fr); margin-top: 0.3rem; }
+.exo-mods-4 button { font-size: 0.8em; padding: 0 2px; }
+.exo-blast h3 { margin: 0 0 0.2rem; }
+.exo-blast p { margin: 0.2rem 0; }
+.exo-targets { list-style: none; margin: 0.3rem 0; padding: 0; }
+.exo-targets li { display: flex; gap: 0.3rem; align-items: center; margin-bottom: 0.2rem; }
+.exo-targets img { width: 24px; height: 24px; border: none; }
+.exo-targets .exo-name { flex: 1 1 auto; }
+.exo-targets button { flex: 0 0 auto; width: auto; line-height: 1.4; padding: 0 0.4rem; }
+.exo-degree { font-weight: bold; font-size: 0.85em; }
+.exo-criticalSuccess { color: #1a7f37; } .exo-success { color: #2b5fad; } .exo-failure { color: #b35a00; } .exo-criticalFailure { color: #b3261e; }
+.exo-applied { font-size: 0.85em; opacity: 0.8; }

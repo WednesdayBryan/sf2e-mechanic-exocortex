@@ -157,8 +157,88 @@ canvas.scene.tokens = [mechTokenDoc];
 warnings.length = 0;
 check("Stored turret can't Strike", [attacks[0].variants[0].roll({}) instanceof Promise, warnings.length], [true, 1]);
 check("Sheet formula display is never blocked", attacks[0].damage({ getFormula: true }).origin, "mechanic-token");
+/* Chat cards from turret Strikes name the mechanic, so the card's damage button finds the Strike. */
+game.system = { id: "sf2e" };
+mech.items = new Map([["W1", turretW], ["W2", pistol]]);
+mech.name = "Vessa";
+turretNPC.name = "Turret";
+canvas.scene.tokens = [mechTokenDoc, turretTokenDoc];
+globalThis.ChatMessage = { getSpeaker: ({ actor, token }) => ({ actor: actor?.id, token: token?.id ?? null, alias: actor?.name }) };
+const fakeMessage = (uuid, speakerActor) => {
+  const m = { speaker: { actor: speakerActor, token: "turret-token" }, flags: { sf2e: { origin: { uuid } } } };
+  m.updateSource = (d) => Object.assign(m, d);
+  return m;
+};
+const attackCard = fakeMessage("Actor.C1.Item.W1", "T1");
+hooks.preCreateChatMessage.forEach((f) => f(attackCard));
+check("Turret attack card: speaker becomes the mechanic", [attackCard.speaker.actor, attackCard.speaker.token, attackCard.speaker.alias], ["C1", "mechanic-token", "Vessa (Turret)"]);
+const pistolCard = fakeMessage("Actor.C1.Item.W2", "C1");
+hooks.preCreateChatMessage.forEach((f) => f(pistolCard));
+check("Other weapons' cards are left alone", pistolCard.speaker.token, "turret-token");
+const plainCard = fakeMessage(undefined, "C1");
+hooks.preCreateChatMessage.forEach((f) => f(plainCard));
+check("Cards without an item are left alone", plainCard.speaker.actor, "C1");
+
 game.actors.delete("T1");
 check("With no linked turret NPC, the Strike rolls from the mechanic", attacks[0].variants[0].roll({}).origin, "mechanic-token");
+
+/* ---------------- mines ---------------- */
+check("Mines per day: 4 + INT at 1st", L.maxMines(1, 4), 8);
+check("Mines per day: +2 at 5th and 10th", [L.maxMines(5, 4), L.maxMines(10, 5)], [10, 13]);
+check("Mine dice: 2d6, +1d6 at 3rd and every 2 levels", [1, 2, 3, 4, 5, 9, 20].map(L.mineDice), [2, 2, 3, 3, 4, 6, 11]);
+check("Emanation: 10 ft., 15 at 10th, 20 at 15th", [1, 10, 15].map((l) => L.mineRadius(l)), [10, 15, 20]);
+check("Big Boom adds 5 ft.", L.mineRadius(3, true), 15);
+check("Smart Mine limit: 1, 3 at 5th, 6 at 10th", [1, 5, 10].map(L.smartMineLimit), [1, 3, 6]);
+check("Craft 2 mines, capped by carried + deployed", [L.craftMines({ carried: 3, deployed: 2, max: 8 }), L.craftMines({ carried: 5, deployed: 2, max: 8 }), L.craftMines({ carried: 8, deployed: 0, max: 8 })], [2, 1, 0]);
+check("Mine formula with Targeting Mine", L.mineFormula({ level: 3, intMod: 4, damageType: "piercing", targeting: true }), "(3d6+4)[piercing]");
+check("Mine formula without mods", L.mineFormula({ level: 1, intMod: 4 }), "(2d6)[fire]");
+check("Basic save multipliers", ["criticalSuccess", "success", "failure", "criticalFailure"].map(L.basicSaveMultiplier), [0, 0.5, 1, 2]);
+check("Blast damage halved and rounded down", L.blastDamage(9, "success"), 4);
+check("Bunker Buster +5 before doubling", L.blastDamage(9, "criticalFailure", { bunker: true }), 28);
+const cands = [
+  { id: "ally", distance: 5 }, { id: "edge", distance: 10 }, { id: "far", distance: 15 },
+  { id: "other-mine", distance: 5, isMine: true }, { id: "smart", distance: 0 }, { id: "undrawn", distance: null }
+];
+check("Emanation hits creatures within 10 ft., not mines, not Smart Mine picks", L.blastTargets(cands, 10, ["smart"]), ["ally", "edge"]);
+check("Big Boom emanation reaches 15 ft.", L.blastTargets(cands, 15, []), ["ally", "edge", "far", "smart"]);
+const smartFx = L.mineModEffectSource(L.mineModByKey("smart-mine"), { excluded: ["a", "b"], names: ["Kaa", "Effugy"] });
+check("Smart Mine effect stores who is excluded", smartFx.flags["sf2e-mechanic-exocortex"].excluded, ["a", "b"]);
+check("Smart Mine effect ends at the end of the next turn", smartFx.system.duration.expiry, "turn-end");
+check("Mine mod effect names the mine", L.mineModEffectSource(L.mineModByKey("big-boom"), { mineId: "m1", mineName: "Mine 3" }).name, "Modify: Big Boom (Mine 3)");
+
+const blastView = {
+  mineName: "Mine 3", radius: 10, dc: 19, damageType: "fire", total: 9, rollHTML: "<div class=dice>9</div>", nonlethal: false,
+  mods: ["Targeting Mine"], excludedNames: ["Kaa"],
+  targets: [
+    { uuid: "Scene.s.Token.a", name: "Raider", img: "", degree: null, applied: false, damage: 0 },
+    { uuid: "Scene.s.Token.b", name: "Drone", img: "", degree: "success", applied: false, damage: 4, hardness: true },
+    { uuid: "Scene.s.Token.c", name: "Effugy", img: "", degree: "criticalFailure", applied: true, damage: 18 }
+  ]
+};
+const card = R.renderBlastCard(blastView);
+check("Blast card: Reflex button for an unrolled target", (card.match(/data-exo-action="mineSave"/g) ?? []).length, 1);
+check("Blast card: Apply button after a save", card.includes('data-exo-action="mineApply" data-token="Scene.s.Token.b"'), true);
+check("Blast card: applied damage shown", card.includes("18 applied"), true);
+check("Blast card: DC and Smart Mine exclusions", [card.includes("basic Reflex DC 19"), card.includes("Smart Mine excluded: Kaa")], [true, true]);
+check("Blast card: Roll my saves and Apply all", [card.includes("mineSaveAll"), card.includes("mineApplyAll")], [true, true]);
+check("Blast card with no one in the area", R.renderBlastCard({ ...blastView, targets: [] }).includes("No creatures in the area"), true);
+
+const mineView = {
+  mechanicName: "Vessa", canEdit: true, isGM: true, carried: 5, max: 8, deployed: 2, exploded: 1, dice: 3, radius: 10, dc: 19,
+  damageType: "piercing", intMod: 4, smart: { limit: 1, names: ["Kaa"] }, canDeploy: true, craftable: 0,
+  mines: [
+    { id: "m1", name: "Mine 1", distance: 20, mods: [{ key: "big-boom" }], canDetonate: true, canModify: true, blocker: null },
+    { id: "m2", name: "Mine 2", distance: 160, mods: [], canDetonate: false, canModify: false, blocker: "Beyond 150 feet: move closer to detonate." }
+  ]
+};
+const minesHTML = R.renderMinePanel(mineView);
+check("Mines panel: counts", [minesHTML.includes("5 / 8"), minesHTML.includes("Exploded today")], [true, true]);
+check("Mines panel: one Detonate button per mine", (minesHTML.match(/data-action="detonateMine"/g) ?? []).length, 2);
+check("Mines panel: far mine can't detonate", minesHTML.includes('data-action="detonateMine" data-id="m2" disabled'), true);
+check("Mines panel: four mods per mine", (minesHTML.match(/data-action="modifyMine"/g) ?? []).length, 8);
+check("Mines panel: Big Boom marked active", minesHTML.includes('exo-mod active" data-action="modifyMine" data-id="m1" data-mod="big-boom"'), true);
+check("Mines panel: Smart Mine names", minesHTML.includes("<strong>Kaa</strong>"), true);
+check("Mines panel: Craft disabled at the maximum", minesHTML.includes('data-action="craftMines" disabled'), true);
 
 /* ---------------- render previews ---------------- */
 const baseView = {
@@ -180,7 +260,7 @@ check("Stored panel disables Strikes and offers Deploy", [html2.includes("disabl
 check("Player view has no GM footer", html2.includes("exo-footer"), false);
 check("Names are escaped", R.renderPanel({ ...baseView, turretName: "<b>x</b>" }).includes("&lt;b&gt;x&lt;/b&gt;"), true);
 const previews = document.getElementById("previews");
-for (const html of [html1, html2]) {
+for (const html of [html1, html2, minesHTML, card]) {
   const div = document.createElement("div");
   div.className = "preview";
   div.innerHTML = html;

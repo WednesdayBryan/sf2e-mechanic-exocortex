@@ -267,3 +267,102 @@ export function modifyBlocker({ deployed, distance, range }) {
   }
   return null;
 }
+
+/* ============================== Mines (Tech Core pg. 37) ============================== */
+
+export const MINE_DEPLOY_RANGE = 60; // Deploy Mine places a mine within 60 feet
+export const MINE_DETONATE_RANGE = 150; // Detonate Mine works on a mine within 150 feet
+export const MINE_MODIFY_RANGE = 60; // Modify a deployed mine within 60 feet
+export const SMART_MINE_RANGE = 60; // Smart Mine targets within 60 feet
+export const MINE_DAMAGE_TYPES = ["fire", "piercing"];
+
+/** Mines prepared each day and carried at most: 4 + INT, +2 at 5th level and every 5 levels after. */
+export function maxMines(level, intMod) {
+  return Math.max(0, 4 + intMod + 2 * Math.floor(level / 5));
+}
+
+/** Damage dice: 2d6, +1d6 at 3rd level and every 2 levels after. */
+export function mineDice(level) {
+  return 2 + Math.max(0, Math.floor((level - 1) / 2));
+}
+
+/** Emanation size: 10 feet, 15 at 10th level, 20 at 15th; Big Boom adds 5. */
+export function mineRadius(level, bigBoom = false) {
+  const base = level >= 15 ? 20 : level >= 10 ? 15 : 10;
+  return base + (bigBoom ? 5 : 0);
+}
+
+/** How many creatures Smart Mine can exclude: 1, 3 at 5th level, 6 at 10th. */
+export function smartMineLimit(level) {
+  return level >= 10 ? 6 : level >= 5 ? 3 : 1;
+}
+
+/** Mines crafted per 10 minutes of exploration, capped so carried + deployed stays within the maximum. */
+export function craftMines({ carried, deployed, max }) {
+  return Math.max(0, Math.min(2, max - carried - deployed));
+}
+
+/** The damage formula for a mine blast. */
+export function mineFormula({ level, intMod, damageType = "fire", targeting = false }) {
+  const dice = mineDice(level);
+  const bonus = targeting ? intMod : 0;
+  const inner = bonus ? `${dice}d6+${bonus}` : `${dice}d6`;
+  return `(${inner})[${MINE_DAMAGE_TYPES.includes(damageType) ? damageType : "fire"}]`;
+}
+
+/** Basic save: critical success none, success half, failure full, critical failure double. */
+export const DEGREES = ["criticalFailure", "failure", "success", "criticalSuccess"];
+export const DEGREE_LABELS = {
+  criticalFailure: "Critical Failure",
+  failure: "Failure",
+  success: "Success",
+  criticalSuccess: "Critical Success"
+};
+export function basicSaveMultiplier(degree) {
+  return { criticalSuccess: 0, success: 0.5, failure: 1, criticalFailure: 2 }[degree] ?? 1;
+}
+
+/** The damage one target takes, from the rolled total (Bunker Buster's +5 is added before halving or doubling). */
+export function blastDamage(total, degree, { bunker = false } = {}) {
+  return Math.floor((total + (bunker ? 5 : 0)) * basicSaveMultiplier(degree));
+}
+
+/**
+ * Which candidates the blast hits. candidates: [{ id, distance, isMine }]. A creature is in the emanation when the
+ * system's token distance (edge to edge) is within the radius; Smart Mine exclusions and other mines are left out.
+ */
+export function blastTargets(candidates, radius, excluded = []) {
+  const skip = new Set(excluded);
+  return candidates.filter((c) => !c.isMine && !skip.has(c.id) && typeof c.distance === "number" && c.distance <= radius).map((c) => c.id);
+}
+
+/** Mods that can be applied to one deployed mine ("as if it were a grenade") or to all the mechanic's mines. */
+export const MINE_MODS = [
+  { key: "big-boom", label: "Big Boom", scope: "mine", summary: "The mine's emanation grows by 5 feet." },
+  { key: "bunker-buster", label: "Bunker Buster", scope: "mine", summary: "+5 damage to objects, structures, vehicles and creatures with Hardness." },
+  { key: "incapacitant", label: "Incapacitant", scope: "mine", summary: "The mine's damage is nonlethal." },
+  { key: "targeting-mine", label: "Targeting Mine", scope: "mine", summary: "Increase the mine's damage by your Intelligence modifier." },
+  { key: "smart-mine", label: "Smart Mine", scope: "all", summary: "Chosen creatures are excluded from the area of all mines you detonate." }
+];
+
+export function mineModByKey(key) {
+  return MINE_MODS.find((m) => m.key === key) ?? null;
+}
+
+/** Effect placed on the mechanic for a mine mod; it ends at the end of the mechanic's next turn. */
+export function mineModEffectSource(mod, { mineId = null, mineName = "", excluded = [], names = [], img } = {}) {
+  const detail = mod.key === "smart-mine" && names.length ? ` Excluded: ${names.join(", ")}.` : "";
+  return {
+    type: "effect",
+    name: mineId ? `Modify: ${mod.label} (${mineName})` : `Modify: ${mod.label}`,
+    img: img ?? "systems/sf2e/icons/equipment/other/control-panel-handheld.webp",
+    system: {
+      slug: `exocortex-mine-${mod.key}`,
+      description: { value: `<p>${mod.summary}${detail} Applied with <a href="${AON.modify}">Modify</a>; it lasts until the end of your next turn.</p>` },
+      duration: { value: 1, unit: "rounds", expiry: "turn-end", sustained: false },
+      tokenIcon: { show: true },
+      rules: []
+    },
+    flags: { [MODULE_ID]: { mineMod: mod.key, mineId, excluded } }
+  };
+}

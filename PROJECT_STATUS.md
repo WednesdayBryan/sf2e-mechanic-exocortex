@@ -1,6 +1,6 @@
 # SF2e Mechanic Exocortex: project status
 
-Last updated: December 8, 2026. Current release: **v0.1.0** (released December 8, 2026; not yet tried in Foundry).
+Last updated: December 8, 2026. Current release: **v0.2.0** (released December 8, 2026: turret damage fix plus mines).
 
 ## Where things are
 
@@ -35,3 +35,15 @@ The system's roll context picks the attacker's token from `actor.getActiveTokens
 - The header buttons appear on the system's character and NPC sheets.
 - A player can deploy and recall the turret while the GM is logged in.
 - Upgrades can be dropped onto the panel.
+
+## Mines (v0.2.0, released December 8, 2026; not yet tried in Foundry)
+
+- **Counts:** in `flags.sf2e-mechanic-exocortex.mines` on the mechanic: `carried`, `exploded`, `damageType`, `next` and `actorId`.
+- **Deployed mines:** unlinked tokens of a GM-created NPC actor, each with the token flag `mine.mechanicId`.
+- **Blast card:** a chat message whose flag `blast` holds the roll JSON and the targets. Only the active GM updates it, one change at a time (save results and applied damage). Damage is applied with `Roll.fromData(roll).alter(multiplier, bunkerBonus)` and `actor.applyDamage`.
+- **Bryan's call (December 8, 2026):** the blast is a 10-foot **emanation**, not a burst.
+- **Not done yet:** the Detonate Mine *reaction* trigger isn't watched automatically, and Long-range Propulsors and Troubleshoot aren't offered for mines.
+
+## Playtest fixes
+
+- **v0.2.0:** the damage button on a turret attack card did nothing. The card's speaker was the turret token, so the system looked for the Strike on the turret NPC. A `preCreateChatMessage` hook now makes the mechanic the speaker of any card whose `flags.<system>.origin.uuid` is the turret weapon.

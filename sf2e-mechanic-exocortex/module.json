@@ -1,12 +1,12 @@
 {
   "id": "sf2e-mechanic-exocortex",
   "title": "SF2e Mechanic Exocortex",
-  "description": "Automation for the Starfinder Second Edition mechanic's exocortex (Tech Core). The turret is a linked NPC token whose stats follow the mechanic; turret Strikes use the mechanic's weapon and are measured from the turret; Modify, arrays, grade and upgrades are handled from a turret panel. No new actor or item types, so disabling the module never breaks a world.",
-  "version": "0.1.0",
+  "description": "Automation for the Starfinder Second Edition mechanic's exocortex (Tech Core). Mines are tracked, deployed, collected and detonated with automatic targets and Reflex save buttons in chat. The turret is a linked NPC token whose stats follow the mechanic; turret Strikes use the mechanic's weapon and are measured from the turret; Modify, arrays, grade and upgrades are handled from a turret panel. No new actor or item types, so disabling the module never breaks a world.",
+  "version": "0.2.0",
   "authors": [{ "name": "Bryan Sims" }],
   "url": "https://github.com/WednesdayBryan/sf2e-mechanic-exocortex",
   "manifest": "https://github.com/WednesdayBryan/sf2e-mechanic-exocortex/releases/latest/download/module.json",
-  "download": "https://github.com/WednesdayBryan/sf2e-mechanic-exocortex/releases/download/v0.1.0/module.zip",
+  "download": "https://github.com/WednesdayBryan/sf2e-mechanic-exocortex/releases/download/v0.2.0/module.zip",
   "bugs": "https://github.com/WednesdayBryan/sf2e-mechanic-exocortex/issues",
   "compatibility": {
     "minimum": "14",

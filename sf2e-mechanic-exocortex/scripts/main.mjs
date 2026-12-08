@@ -14,10 +14,13 @@ import {
   turretActorUpdate, turretStats, turretWeaponSource, upgradesInstalled
 } from "./logic.mjs";
 import { esc, renderPanel } from "./render.mjs";
+import {
+  chat, checkSquare, gmRequest, handlers, isActiveGM, listenForRequests, mechanicNumbers, mechanicToken, ownersOf, pickSquare, tokenDistance
+} from "./common.mjs";
+import { isMineMechanic, isMineToken, openMinePanel, openMinePanels, refreshMinePanels, registerMineHooks, registerMineSettings } from "./mines.mjs";
 
 const fu = foundry.utils;
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
-const SOCKET = `module.${MODULE_ID}`;
 
 /* ------------------------------ lookups ------------------------------ */
 
@@ -42,37 +45,12 @@ export function mechanicOf(turret) {
 const isTurretNPC = (actor) => !!actor?.flags?.[MODULE_ID]?.mechanicId;
 const isLinkedMechanic = (actor) => !!actor?.flags?.[MODULE_ID]?.turretId;
 const hasTurretFeature = (actor) => actor?.type === "character" && actor.itemTypes.feat.some((f) => f.slug === "turret");
-const isActiveGM = () => game.user === game.users.activeGM;
-
-/** The turret's token on a scene (the viewed scene by default). */
 function turretToken(turret, scene = canvas?.scene) {
   if (!turret || !scene) return null;
   return scene.tokens.find((t) => t.actorId === turret.id) ?? null;
 }
 
 /** The mechanic's token on the same scene. */
-function mechanicToken(mechanic, scene = canvas?.scene) {
-  if (!mechanic || !scene) return null;
-  return scene.tokens.find((t) => t.actorId === mechanic.id && t.actorLink) ?? scene.tokens.find((t) => t.actorId === mechanic.id) ?? null;
-}
-
-/** Distance in feet between two token documents, or null if either isn't drawn. */
-function tokenDistance(a, b) {
-  const ta = a?.object;
-  const tb = b?.object;
-  if (!ta || !tb) return null;
-  if (typeof ta.distanceTo === "function") return ta.distanceTo(tb);
-  return Math.round(canvas.grid.measurePath([ta.center, tb.center]).distance);
-}
-
-/** Level, Intelligence modifier and class DC of the mechanic. */
-function mechanicNumbers(mechanic) {
-  const level = mechanic.level ?? mechanic.system.details?.level?.value ?? 1;
-  const intMod = mechanic.system.abilities?.int?.mod ?? 0;
-  const classDC = mechanic.classDC?.dc?.value ?? mechanic.system.attributes?.classDC?.value ?? 10 + level + 2 + intMod;
-  return { level, intMod, classDC };
-}
-
 function turretHP(turret) {
   const hp = turret?.system?.attributes?.hp ?? {};
   return { value: hp.value ?? 0, max: hp.max ?? 0 };
@@ -91,38 +69,27 @@ function targetHasHardness(actor) {
   return !!actor.system?.traits?.value?.includes?.("object");
 }
 
-/* ------------------------------ GM requests (socket) ------------------------------ */
+/* ------------------------------ GM requests ------------------------------ */
 
-const handlers = {
-  async createToken({ turretId, sceneId, x, y }) {
-    const turret = game.actors.get(turretId);
-    const scene = game.scenes.get(sceneId);
-    if (!turret || !scene) return;
-    if (turretToken(turret, scene)) return;
-    const doc = await turret.getTokenDocument({ x, y, actorLink: true });
-    await scene.createEmbeddedDocuments("Token", [doc.toObject()]);
-  },
-  async deleteTokens({ turretId, sceneId }) {
-    const scenes = sceneId ? [game.scenes.get(sceneId)].filter(Boolean) : game.scenes.contents;
-    for (const scene of scenes) {
-      const ids = scene.tokens.filter((t) => t.actorId === turretId).map((t) => t.id);
-      if (ids.length) await scene.deleteEmbeddedDocuments("Token", ids);
-    }
-  },
-  async fullHeal({ mechanicId }) {
-    const mechanic = game.actors.get(mechanicId);
-    if (mechanic) await syncTurret(mechanic, { fullHeal: true });
+handlers.createToken = async ({ turretId, sceneId, x, y }) => {
+  const turret = game.actors.get(turretId);
+  const scene = game.scenes.get(sceneId);
+  if (!turret || !scene) return;
+  if (turretToken(turret, scene)) return;
+  const doc = await turret.getTokenDocument({ x, y, actorLink: true });
+  await scene.createEmbeddedDocuments("Token", [doc.toObject()]);
+};
+handlers.deleteTokens = async ({ turretId, sceneId }) => {
+  const scenes = sceneId ? [game.scenes.get(sceneId)].filter(Boolean) : game.scenes.contents;
+  for (const scene of scenes) {
+    const ids = scene.tokens.filter((t) => t.actorId === turretId).map((t) => t.id);
+    if (ids.length) await scene.deleteEmbeddedDocuments("Token", ids);
   }
 };
-
-async function gmRequest(type, data) {
-  if (game.user.isGM) return handlers[type](data);
-  if (!game.users.activeGM) {
-    ui.notifications.warn("A GM needs to be logged in to do that.");
-    return;
-  }
-  game.socket.emit(SOCKET, { type, data });
-}
+handlers.fullHeal = async ({ mechanicId }) => {
+  const mechanic = game.actors.get(mechanicId);
+  if (mechanic) await syncTurret(mechanic, { fullHeal: true });
+};
 
 /* ------------------------------ keeping the turret's stats current ------------------------------ */
 
@@ -256,34 +223,6 @@ function rollFromTurret(mechanic, fn, params, kind) {
 
 /* ------------------------------ actions ------------------------------ */
 
-async function chat(mechanic, html) {
-  return ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor: mechanic }), content: html });
-}
-
-/** Wait for the user to click a grid square. Right-click or Escape cancels. */
-function pickSquare(prompt) {
-  return new Promise((resolve) => {
-    ui.notifications.info(prompt);
-    const finish = (result) => {
-      canvas.stage.off("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
-      resolve(result);
-    };
-    const onDown = (event) => {
-      if (event.button === 2) return finish(null);
-      if (event.button !== 0) return;
-      event.stopPropagation();
-      const point = event.getLocalPosition(canvas.tokens);
-      finish(canvas.grid.getTopLeftPoint(point));
-    };
-    const onKey = (event) => {
-      if (event.key === "Escape") finish(null);
-    };
-    canvas.stage.on("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
-  });
-}
-
 export async function deployOrRecall(mechanic) {
   const turret = turretActor(mechanic);
   if (!turret) return ui.notifications.warn("Link a turret NPC to this mechanic first.");
@@ -299,12 +238,8 @@ export async function deployOrRecall(mechanic) {
 
   const topLeft = await pickSquare(`Click an unoccupied square within ${DEPLOY_RANGE} feet to deploy the turret (right-click or Escape cancels).`);
   if (!topLeft) return;
-  const size = canvas.grid.size;
-  const center = { x: topLeft.x + size / 2, y: topLeft.y + size / 2 };
-  const distance = Math.round(canvas.grid.measurePath([mToken.object.center, center]).distance);
-  if (distance > DEPLOY_RANGE) return ui.notifications.warn(`That square is ${distance} feet away; the turret deploys within ${DEPLOY_RANGE} feet.`);
-  const occupied = canvas.tokens.placeables.some((t) => t.bounds?.contains(center.x, center.y));
-  if (occupied) return ui.notifications.warn("That square is occupied.");
+  const { error, distance } = checkSquare(mToken, topLeft, DEPLOY_RANGE);
+  if (error) return ui.notifications.warn(error);
 
   await gmRequest("createToken", { turretId: turret.id, sceneId: scene.id, x: topLeft.x, y: topLeft.y });
   await chat(mechanic, `<p>Deploys <strong>${esc(turret.name)}</strong> ${distance} feet away and primes it to fire.</p>`);
@@ -394,10 +329,7 @@ export async function linkTurret(npc, mechanic, arrayKey = "chaingun") {
   const previous = turretActor(mechanic);
   if (previous && previous !== npc) await previous.unsetFlag(MODULE_ID, "mechanicId");
 
-  const ownership = {};
-  for (const [userId, level] of Object.entries(mechanic.ownership)) {
-    if (userId !== "default" && level >= CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER) ownership[userId] = level;
-  }
+  const ownership = ownersOf(mechanic);
   await npc.update({
     [`flags.${MODULE_ID}.mechanicId`]: mechanic.id,
     "prototypeToken.actorLink": true,
@@ -608,23 +540,12 @@ export function openPanel(actor) {
   return panel;
 }
 
-const rerenderFor = fu.debounce((ids) => {
-  for (const id of ids) openPanels.get(id)?.render();
-  ids.clear();
+/** Re-render every open turret and mines panel (debounced). */
+const refreshAll = fu.debounce(() => {
+  for (const panel of openPanels.values()) panel.render();
+  refreshMinePanels();
 }, 100);
-const dirty = new Set();
-function refresh(actor) {
-  if (!actor) return;
-  const mechanic = isTurretNPC(actor) ? mechanicOf(actor) : actor;
-  if (mechanic && openPanels.has(mechanic.id)) {
-    dirty.add(mechanic.id);
-    rerenderFor(dirty);
-  }
-}
-const refreshAll = () => {
-  for (const id of openPanels.keys()) dirty.add(id);
-  rerenderFor(dirty);
-};
+const refresh = () => refreshAll();
 
 /* ------------------------------ hooks ------------------------------ */
 
@@ -636,29 +557,27 @@ function sheetButtonWanted(actor) {
 Hooks.once("setup", patchCharacter);
 
 Hooks.once("init", () => {
-  game.modules.get(MODULE_ID).api = { openPanel, linkTurret, unlinkTurret, syncTurret, deployOrRecall, fire, applyMod };
+  registerMineSettings();
+  registerMineHooks();
+  game.modules.get(MODULE_ID).api = { openPanel, openMinePanel, linkTurret, unlinkTurret, syncTurret, deployOrRecall, fire, applyMod };
 });
 
-Hooks.once("ready", () => {
-  game.socket.on(SOCKET, async ({ type, data } = {}) => {
-    if (!isActiveGM() || !handlers[type]) return;
-    try {
-      await handlers[type](data);
-    } catch (e) {
-      console.error(`${MODULE_ID} | ${type} failed`, e);
-    }
-  });
-});
+Hooks.once("ready", listenForRequests);
 
 // Sheet header buttons (ApplicationV1 and ApplicationV2 sheets).
 Hooks.on("getActorSheetHeaderButtons", (sheet, buttons) => {
-  if (!sheetButtonWanted(sheet.actor)) return;
-  buttons.unshift({ label: "Turret", class: `${MODULE_ID}-open`, icon: "fa-solid fa-gun", onclick: () => openPanel(sheet.actor) });
+  if (isMineMechanic(sheet.actor)) {
+    buttons.unshift({ label: "Mines", class: `${MODULE_ID}-mines`, icon: "fa-solid fa-bomb", onclick: () => openMinePanel(sheet.actor) });
+  }
+  if (sheetButtonWanted(sheet.actor)) {
+    buttons.unshift({ label: "Turret", class: `${MODULE_ID}-open`, icon: "fa-solid fa-gun", onclick: () => openPanel(sheet.actor) });
+  }
 });
 Hooks.on("getHeaderControlsApplicationV2", (app, controls) => {
   const actor = app.document instanceof Actor ? app.document : app.actor;
-  if (!(actor instanceof Actor) || !sheetButtonWanted(actor)) return;
-  controls.unshift({ icon: "fa-solid fa-gun", label: "Turret", action: `${MODULE_ID}-open`, onClick: () => openPanel(actor) });
+  if (!(actor instanceof Actor)) return;
+  if (isMineMechanic(actor)) controls.unshift({ icon: "fa-solid fa-bomb", label: "Mines", action: `${MODULE_ID}-mines`, onClick: () => openMinePanel(actor) });
+  if (sheetButtonWanted(actor)) controls.unshift({ icon: "fa-solid fa-gun", label: "Turret", action: `${MODULE_ID}-open`, onClick: () => openPanel(actor) });
 });
 
 // Actor directory: link any NPC as a mechanic's turret (GM).
@@ -704,6 +623,35 @@ for (const hook of ["createItem", "updateItem", "deleteItem"]) {
   });
 }
 for (const hook of ["createToken", "deleteToken", "updateToken", "targetToken", "canvasReady"]) Hooks.on(hook, refreshAll);
+
+/**
+ * The mechanic who owns the turret weapon a chat message was rolled with, or null. The system records the weapon
+ * in flags.<system>.origin.uuid ("Actor.<mechanic>.Item.<weapon>").
+ */
+export function turretMessageMechanic(messageSource) {
+  const flags = messageSource?.flags?.[game.system.id] ?? messageSource?.flags?.sf2e ?? messageSource?.flags?.pf2e;
+  const uuid = flags?.origin?.uuid;
+  if (typeof uuid !== "string") return null;
+  const match = uuid.match(/^Actor\.([^.]+)\.Item\.([^.]+)/);
+  if (!match) return null;
+  const mechanic = game.actors.get(match[1]);
+  return mechanic && isTurretWeapon(mechanic.items.get(match[2])) ? mechanic : null;
+}
+
+/**
+ * Turret Strikes are measured from the turret's token, so the system names that token as the card's speaker. The
+ * chat card's buttons (damage, critical) then look for the Strike on the turret NPC and fail. Make the mechanic the
+ * speaker so the buttons find the mechanic's Turret Strike; the damage roll is again measured from the turret.
+ */
+Hooks.on("preCreateChatMessage", (message) => {
+  const mechanic = turretMessageMechanic(message._source ?? message);
+  if (!mechanic || message.speaker?.actor === mechanic.id) return;
+  const token = mechanicToken(mechanic);
+  const speaker = ChatMessage.getSpeaker({ actor: mechanic, token: token ?? undefined });
+  const turret = turretActor(mechanic);
+  if (turret) speaker.alias = `${mechanic.name} (${turret.name})`;
+  message.updateSource({ speaker });
+});
 
 // The stored turret regains 5 HP at the end of the mechanic's turn.
 Hooks.on("updateCombat", async (combat, changes) => {

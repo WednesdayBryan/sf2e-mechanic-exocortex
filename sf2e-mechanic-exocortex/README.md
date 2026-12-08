@@ -1,6 +1,6 @@
 # SF2e Mechanic Exocortex
 
-Automation for the Starfinder Second Edition mechanic's exocortex ([Tech Core pg. 37](https://2e.aonsrd.com/classes/7-mechanic/exocortex)) in Foundry VTT v14 with the `sf2e` system. This first version covers the **turret**.
+Automation for the Starfinder Second Edition mechanic's exocortex ([Tech Core pg. 37](https://2e.aonsrd.com/classes/7-mechanic/exocortex)) in Foundry VTT v14 with the `sf2e` system. It covers the **turret** and the **mines**.
 
 ## How it's built
 
@@ -62,3 +62,37 @@ Open it with the **Turret** button in the header of the mechanic's or turret's s
 - While **stored**, it regains **5 HP at the end of the mechanic's turn** in an encounter.
 - **Rest for the Night** restores it to full HP.
 - When the mechanic's level, Intelligence or class DC changes, the turret's stats update.
+
+## Mines
+
+Open the **Mines** panel from the **Mines** button in the mechanic's sheet header, or the bomb button on the mechanic's token HUD or a mine token's HUD. It appears for any character with the Mine exocortex.
+
+- **Counts:** carried out of the daily maximum (4 + INT, +2 at 5th level and every 5 levels after), deployed, and exploded today.
+- **Deploy Mine:** click an unoccupied square within 60 feet. Each mine is numbered (Mine 1, Mine 2 and so on).
+  - The GM's client places the mine as a token of a small NPC actor named "<Mechanic>'s Mine". The module creates that actor the first time, in an Actors folder called "Mechanic Exocortex".
+  - The mine leaves the carried count.
+- **Collect All:** returns every deployed mine on the scene to the custom rig.
+- **Craft:** adds 2 mines (10 minutes of exploration). Carried plus deployed can't go over the maximum.
+- **Daily Preparations:** a fresh set of mines. Deployed mines are destroyed and the exploded count resets. **Rest for the Night** does this automatically.
+- **GM +1 / −1:** corrects the carried count.
+- **Damage type:** fire or piercing, chosen in the panel.
+
+### Detonating
+
+Click **Detonate** on a mine in the panel, or use the burst button on the mine token's HUD. The mine must be within 150 feet of the mechanic.
+
+1. The mine explodes in a **10-foot emanation** (15 feet at 10th level, 20 at 15th, +5 with Big Boom), measured edge to edge from the mine's square.
+2. Every creature in the area is targeted automatically. Other mines and anyone excluded by Smart Mine are left out.
+3. Damage is rolled once: 2d6, +1d6 at 3rd level and every 2 levels after, + INT with Targeting Mine.
+4. A chat card lists everyone in the area, with the basic Reflex DC (the mechanic's class DC).
+   - Each creature has a **Reflex** button. Only that creature's owner or the GM can roll it. **Roll my saves** rolls all of yours at once; for the GM, that means the NPCs.
+   - After a save, the row shows the result and an **Apply** button for none, half, full or double damage. Resistances and weaknesses apply.
+   - Bunker Buster adds 5 against Hardness. Incapacitant marks the damage nonlethal.
+   - **Apply all rolled** applies every rolled save at once.
+   - The world setting **Apply mine damage automatically** applies damage as soon as each save is rolled.
+5. The mine token is removed and the exploded count goes up.
+
+### Mods
+
+- **Mods on one deployed mine** (within 60 feet): each mine's row has Big Boom, Bunker Buster, Incapacitant and Targeting Mine. Each is an effect on the mechanic, ending at the end of the mechanic's next turn or when that mine explodes.
+- **Smart Mine:** **Choose allies** lists everyone within 60 feet of the mechanic, allies first and already checked, up to the limit (1, 3 at 5th level, 6 at 10th). The picks are left out of every blast until the end of the mechanic's next turn.
