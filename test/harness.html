@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>SF2e Mechanic Exocortex: test page</title>
+<link rel="stylesheet" href="/sf2e-mechanic-exocortex/styles/exocortex.css" />
+<style>
+  body { font-family: sans-serif; margin: 1rem 2rem; background: #f4f1ea; }
+  .pass { color: #1a7f37; } .fail { color: #b3261e; font-weight: bold; }
+  #summary { font-size: 1.2em; font-weight: bold; }
+  .preview { width: 460px; padding: 0.75rem; background: #fff; border: 1px solid #999; display: inline-block; vertical-align: top; margin: 0 1rem 1rem 0; }
+  .preview h2 { border: none; }
+</style>
+</head>
+<body>
+<h1>SF2e Mechanic Exocortex: test page</h1>
+<p id="summary">Running...</p>
+<ol id="results"></ol>
+<h2>Panel previews</h2>
+<div id="previews"></div>
+<script type="module">
+const results = document.getElementById("results");
+let passed = 0, failed = 0;
+function check(name, actual, expected) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  ok ? passed++ : failed++;
+  const li = document.createElement("li");
+  li.className = ok ? "pass" : "fail";
+  li.textContent = ok ? name : `${name}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`;
+  results.append(li);
+}
+
+/* ---------------- Foundry stubs (enough to load main.mjs) ---------------- */
+const hooks = {};
+globalThis.Hooks = {
+  on: (n, f) => (hooks[n] ??= []).push(f),
+  once: (n, f) => (hooks[n] ??= []).push(f),
+  callAll: (n, ...a) => (hooks[n] ?? []).forEach((f) => f(...a))
+};
+class FakeApp { constructor(o) { this.options = o; } render() {} close() {} }
+globalThis.foundry = {
+  utils: {
+    isEmpty: (o) => !o || Object.keys(o).length === 0,
+    hasProperty: (o, p) => p.split(".").reduce((x, k) => (x == null ? undefined : x[k]), o) !== undefined,
+    debounce: (f) => f
+  },
+  applications: { api: { ApplicationV2: FakeApp, DialogV2: {} } }
+};
+globalThis.Actor = class {};
+const warnings = [];
+globalThis.ui = { notifications: { warn: (m) => warnings.push(m), info: () => {} } };
+
+// A fake character class: its Strike records which token the system would measure from.
+class FakeCharacter extends Actor {
+  constructor(id, flags, weapons) { super(); this.id = id; this.flags = flags; this.weapons = weapons; }
+  getActiveTokens(linked, doc) { return [{ id: "mechanic-token" }]; }
+  prepareAttacks() {
+    return this.weapons.map((item) => {
+      const roll = () => {
+        const tokens = this.getActiveTokens(true, true);
+        return { origin: tokens[0]?.id ?? null };
+      };
+      return { item, variants: [{ label: "Strike +9", roll }, { label: "MAP -5 +4", roll }], damage: (p) => ({ origin: this.getActiveTokens(true, true)[0].id, options: [...(p.options ?? [])] }), critical: roll, altUsages: [] };
+    });
+  }
+}
+globalThis.CONFIG = { PF2E: { Actor: { documentClasses: { character: FakeCharacter } } } };
+
+const L = await import("/sf2e-mechanic-exocortex/scripts/logic.mjs");
+const R = await import("/sf2e-mechanic-exocortex/scripts/render.mjs");
+const M = await import("/sf2e-mechanic-exocortex/scripts/main.mjs");
+
+/* ---------------- rules math ---------------- */
+check("Hardness at 1st level", L.turretHardness(1), 5);
+check("Hardness at 5th level", L.turretHardness(5), 10);
+check("Hardness at 10th level", L.turretHardness(10), 15);
+check("Hardness at 15th level", L.turretHardness(15), 20);
+check("Save rank: trained, expert at 10, master at 15", [1, 9, 10, 14, 15].map(L.turretSaveRank), [1, 1, 2, 2, 3]);
+check("Save at 1st level, INT +4: 1 + 2 + 4", L.turretSaveBonus(1, 4), 7);
+check("Save at 10th level, INT +5: 10 + 4 + 5", L.turretSaveBonus(10, 5), 19);
+check("Save at 15th level, INT +6: 15 + 6 + 6", L.turretSaveBonus(15, 6), 27);
+check("HP at 1st level, INT +4: 10 + 6", L.turretMaxHP(1, 4), 16);
+check("HP at 5th level, INT +4: 10 + 30", L.turretMaxHP(5, 4), 40);
+check("Broken Threshold is half, rounded down", L.brokenThreshold(17), 8);
+check("Broken at the threshold, not above", [L.isBroken(8, 17), L.isBroken(9, 17)], [true, false]);
+check("Stats bundle", L.turretStats({ level: 3, intMod: 4, classDC: 19 }),
+  { level: 3, ac: 19, hardness: 5, hpMax: 28, brokenThreshold: 14, saveRank: 1, fortitude: 9, reflex: 9 });
+check("Regain 5 HP while stored, capped at max", [L.regainHP(10, 28), L.regainHP(26, 28), L.regainHP(0, 28)], [15, 28, 5]);
+check("Modify range: reach without Remote Mods", L.modifyRange({ level: 12, reach: 5 }), 5);
+check("Modify range: 60 ft. with Remote Mods", L.modifyRange({ level: 9, remoteMods: true }), 60);
+check("Modify range: 150 ft. at 15th", L.modifyRange({ level: 15, remoteMods: true }), 150);
+
+/* ---------------- actor update ---------------- */
+const npcSource = { system: { details: { level: { value: 1 } }, attributes: { ac: { value: 15 }, hp: { value: 30, max: 30 }, hardness: { value: 0 } }, saves: { fortitude: { value: 0 }, reflex: { value: 0 } }, perception: { senses: [] } } };
+const stats3 = L.turretStats({ level: 3, intMod: 4, classDC: 19 });
+const upd = L.turretActorUpdate(npcSource, stats3);
+check("Update sets level, AC, Hardness, HP max", [upd["system.details.level.value"], upd["system.attributes.ac.value"], upd["system.attributes.hardness.value"], upd["system.attributes.hp.max"]], [3, 19, 5, 28]);
+check("Update lowers HP above the new max", upd["system.attributes.hp.value"], 28);
+check("Update adds darkvision", upd["system.perception.senses"], [{ type: "darkvision" }]);
+check("Full heal sets HP to max", L.turretActorUpdate({ system: { ...npcSource.system, attributes: { ...npcSource.system.attributes, hp: { value: 3, max: 28 } } } }, stats3, { fullHeal: true })["system.attributes.hp.value"], 28);
+const synced = { system: { details: { level: { value: 3 } }, attributes: { ac: { value: 19 }, hp: { value: 12, max: 28 }, hardness: { value: 5 } }, saves: { fortitude: { value: 9 }, reflex: { value: 9 } }, perception: { senses: [{ type: "darkvision" }] } } };
+check("No changes when already in step (damage kept)", L.turretActorUpdate(synced, stats3), {});
+
+/* ---------------- weapon ---------------- */
+const w = L.turretWeaponSource("laser-beam");
+check("Laser Beam weapon: fire, 60 ft., tech, laser group", [w.system.damage.damageType, w.system.range, w.system.traits.value, w.system.group], ["fire", 60, ["tech"], "laser"]);
+check("Turret weapon needs no ammo and no hands", [w.system.reload.value, w.system.ammo, w.system.equipped.carryType, w.system.equipped.handsHeld], [null, null, "worn", 0]);
+check("Turret weapon accepts upgrades (subitems)", Array.isArray(w.system.subitems), true);
+check("Chaingun array update: piercing, 90 ft., analog, projectile", L.arrayUpdate("chaingun"),
+  { "system.group": "projectile", "system.damage.damageType": "piercing", "system.range": 90, "system.traits.value": ["analog"], "flags.sf2e-mechanic-exocortex.array": "chaingun" });
+check("Array from flag", L.arrayOf({ flags: { "sf2e-mechanic-exocortex": { array: "thunderclap" } } }), "thunderclap");
+check("Array from damage type when unflagged", L.arrayOf({ system: { damage: { damageType: "cold" } } }), "zero-emitter");
+check("Upgrades counted from installed subitems only", L.upgradesInstalled([{ system: { usage: { value: "installed-in-a-weapon" } } }, { system: { usage: { value: "held-in-one-hand" } } }]), 1);
+
+/* ---------------- mods ---------------- */
+const eff = (key) => L.modEffectSource(L.modByKey(key), { weaponId: "W1", intMod: 4 });
+check("Pinpoint Shot: +INT to the turret's damage", eff("pinpoint-shot").system.rules, [{ key: "FlatModifier", selector: "W1-damage", value: 4, label: "Pinpoint Shot" }]);
+check("Bunker Buster: +5 only against Hardness", eff("bunker-buster").system.rules[0].predicate, [L.HARDNESS_OPTION]);
+check("Incapacitant adds nonlethal to the turret only", eff("incapacitant").system.rules[0], { key: "AdjustStrike", mode: "add", property: "weapon-traits", value: "nonlethal", definition: ["item:id:W1"] });
+check("Long-range Propulsors: +30 ft. range increment", eff("long-range-propulsors").system.rules[0].value, 30);
+check("Mod lasts until the end of the next turn", eff("incapacitant").system.duration, { value: 1, unit: "rounds", expiry: "turn-end", sustained: false });
+check("Turret mods are flagged as turret exocortex", L.MODS.filter((m) => m.source === "turret").map((m) => m.key), ["pinpoint-shot", "shift-array"]);
+
+/* ---------------- blockers ---------------- */
+check("Can't fire while stored", L.fireBlocker({ deployed: false }) !== null, true);
+check("Can't fire while broken", L.fireBlocker({ deployed: true, broken: true }) !== null, true);
+check("Can't fire beyond 150 ft.", L.fireBlocker({ deployed: true, distance: 155 }) !== null, true);
+check("Can fire at 150 ft.", L.fireBlocker({ deployed: true, distance: 150 }), null);
+check("Modify blocked beyond range", L.modifyBlocker({ deployed: true, distance: 10, range: 5 }) !== null, true);
+check("Modify allowed while stored", L.modifyBlocker({ deployed: false, distance: null, range: 5 }), null);
+
+/* ---------------- Strikes measured from the turret ---------------- */
+Hooks.callAll("setup");
+const turretTokenDoc = { id: "turret-token", actorId: "T1", object: null };
+const mechTokenDoc = { id: "mechanic-token", actorId: "C1", actorLink: true, object: null };
+globalThis.canvas = { scene: { tokens: [mechTokenDoc, turretTokenDoc] } };
+const turretNPC = { id: "T1", flags: { "sf2e-mechanic-exocortex": { mechanicId: "C1" } }, system: { attributes: { hp: { value: 20, max: 28 } } } };
+globalThis.game = { actors: new Map([["T1", turretNPC]]), user: { targets: { first: () => null, size: 0 } } };
+const turretW = { type: "weapon", flags: { "sf2e-mechanic-exocortex": { turret: true } }, system: { traits: { otherTags: [] } } };
+const pistol = { type: "weapon", flags: {}, system: { traits: { otherTags: [] } } };
+const mech = new FakeCharacter("C1", { "sf2e-mechanic-exocortex": { turretId: "T1" } }, [turretW, pistol]);
+game.actors.set("C1", mech);
+const attacks = mech.prepareAttacks();
+check("Turret Strike is measured from the turret's token", attacks[0].variants[0].roll({}).origin, "turret-token");
+check("Second MAP variant also from the turret", attacks[0].variants[1].roll({}).origin, "turret-token");
+check("Other weapons still measured from the mechanic", attacks[1].variants[0].roll({}).origin, "mechanic-token");
+check("After the roll the mechanic's tokens are back to normal", mech.getActiveTokens(true, true)[0].id, "mechanic-token");
+check("Turret damage is measured from the turret", attacks[0].damage({}).origin, "turret-token");
+game.user.targets.first = () => ({ actor: { hardness: 10 } });
+check("Damage against Hardness gets the Bunker Buster option", attacks[0].damage({}).options, [L.HARDNESS_OPTION]);
+game.user.targets.first = () => null;
+turretNPC.system.attributes.hp.value = 10;
+warnings.length = 0;
+check("Broken turret can't Strike", [attacks[0].variants[0].roll({}) instanceof Promise, warnings.length], [true, 1]);
+turretNPC.system.attributes.hp.value = 20;
+canvas.scene.tokens = [mechTokenDoc];
+warnings.length = 0;
+check("Stored turret can't Strike", [attacks[0].variants[0].roll({}) instanceof Promise, warnings.length], [true, 1]);
+check("Sheet formula display is never blocked", attacks[0].damage({ getFormula: true }).origin, "mechanic-token");
+game.actors.delete("T1");
+check("With no linked turret NPC, the Strike rolls from the mechanic", attacks[0].variants[0].roll({}).origin, "mechanic-token");
+
+/* ---------------- render previews ---------------- */
+const baseView = {
+  mechanicName: "Vessa", turretName: "Vessa's Turret", turretImg: "", isGM: true, canEdit: true,
+  stats: { ...stats3, hp: 20, hpMax: 28 }, broken: false, deployed: true, distance: 25, glitching: 0,
+  hasWeapon: true, array: "laser-beam", grade: "tactical", upgrades: [{ id: "u1", name: "Shock Grenade Launcher", img: "" }],
+  strikes: [{ index: 0, label: "Strike +9" }, { index: 1, label: "MAP -5 +4" }, { index: 2, label: "MAP -10 -1" }], fireBlocker: null,
+  mods: L.MODS.map((m) => ({ ...m, active: m.key === "pinpoint-shot" })), modifyBlocker: null, modifyRange: 5,
+  activeMods: [{ id: "e1", name: "Modify: Pinpoint Shot" }]
+};
+const html1 = R.renderPanel(baseView);
+check("Panel shows the array and grade selects", [html1.includes('value="laser-beam" selected'), html1.includes('value="tactical" selected')], [true, true]);
+check("Panel shows three Strike buttons", (html1.match(/data-action="fire"/g) ?? []).length, 3);
+check("Panel shows all six mods", (html1.match(/data-action="modify"/g) ?? []).length, 6);
+check("Panel offers Recall when deployed", html1.includes("Recall Turret"), true);
+const storedView = { ...baseView, deployed: false, distance: null, broken: true, fireBlocker: L.fireBlocker({ deployed: false }), isGM: false, upgrades: [] };
+const html2 = R.renderPanel(storedView);
+check("Stored panel disables Strikes and offers Deploy", [html2.includes("disabled>Strike"), html2.includes("Deploy Turret")], [true, true]);
+check("Player view has no GM footer", html2.includes("exo-footer"), false);
+check("Names are escaped", R.renderPanel({ ...baseView, turretName: "<b>x</b>" }).includes("&lt;b&gt;x&lt;/b&gt;"), true);
+const previews = document.getElementById("previews");
+for (const html of [html1, html2]) {
+  const div = document.createElement("div");
+  div.className = "preview";
+  div.innerHTML = html;
+  previews.append(div);
+}
+
+document.getElementById("summary").textContent = `${passed} passed, ${failed} failed`;
+document.getElementById("summary").className = failed ? "fail" : "pass";
+</script>
+</body>
+</html>
